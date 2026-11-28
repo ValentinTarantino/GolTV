@@ -76,6 +76,9 @@ describe("agenda text ingestion", () => {
     expect(stripMatchStageSuffix("Real Madrid - Semifinales")).toBe("Real Madrid");
     expect(stripMatchStageSuffix("River Plate - Cuartos de final")).toBe("River Plate");
     expect(stripMatchStageSuffix("Boca Juniors")).toBe("Boca Juniors");
+    // Providers also separate the stage with a pipe ("Estudiantes | Final").
+    expect(stripMatchStageSuffix("Estudiantes | Final")).toBe("Estudiantes");
+    expect(stripMatchStageSuffix("Palmeiras | Final de la Libertadores")).toBe("Palmeiras");
   });
   it("keeps a stage suffix out of the parsed team identity", () => {
     const parsed = parseStrapiAgenda([{
