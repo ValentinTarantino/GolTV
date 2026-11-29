@@ -20,10 +20,8 @@ export default function NetworkNotice() {
       role="note"
       className="mb-4 flex flex-col gap-2.5 border-2 border-accent-primary bg-black p-3 shadow-[0_0_18px_rgba(204,255,0,0.40)] transition-shadow duration-300 hover:shadow-[0_0_24px_rgba(204,255,0,0.55)] sm:mb-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-3.5"
     >
-      <p className="text-[11px] font-bold leading-snug text-white sm:text-[13px]">
-        {t.home.networkNotice}{" "}
-        <span className="text-accent-primary">{t.home.networkNoticeImmediate}</span>{" "}
-        <span className="text-orange-400">{t.home.networkNoticeOptions}</span>
+      <p className="text-[13px] font-bold leading-snug text-white sm:text-base">
+        {t.home.networkNotice}
       </p>
       <div className="flex shrink-0 flex-wrap gap-1.5 sm:gap-2">
         <a
