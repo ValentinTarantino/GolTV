@@ -117,8 +117,11 @@ function ChatSession({ matchId }: ChatBoxProps) {
     return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 100;
   };
 
-  const scrollToBottom = () => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  const scrollToBottom = (smooth = true) => {
+    scrollRef.current?.scrollTo({
+      top: scrollRef.current.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
   };
 
   const fetchMessages = useCallback(async () => {
@@ -197,7 +200,10 @@ function ChatSession({ matchId }: ChatBoxProps) {
   }, [fetchMessages]);
 
   useEffect(() => {
-    if (messages.length && isNearBottom()) scrollToBottom();
+    if (!messages.length) return;
+    // Always follow the tail: near the bottom a smooth scroll feels right,
+    // far up in history an instant jump keeps up with fast chats.
+    scrollToBottom(isNearBottom());
   }, [messages.length]);
 
   const handleEnterNick = () => {

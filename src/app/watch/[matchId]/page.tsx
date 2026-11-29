@@ -11,6 +11,7 @@ import ChannelSelector from "@/components/player/ChannelSelector";
 import ChatBox from "@/components/chat/ChatBox";
 import LiveBadge from "@/components/matches/LiveBadge";
 import ViewerBadge from "@/components/matches/ViewerBadge";
+import SiteViewerBadge from "@/components/matches/SiteViewerBadge";
 import { withMatchParam } from "@/lib/viewer-id";
 import { PlayerSkeleton } from "@/components/ui/Skeleton";
 import NetworkNotice from "@/components/ui/NetworkNotice";
@@ -156,7 +157,7 @@ function WatchPageInner({
       </div>
 
       <WatchTheater ref={theaterRef} externalFullscreenEntry title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
-        toolbarBadge={<ViewerBadge matchId={matchId} active={live} />}
+        toolbarBadge={<><ViewerBadge matchId={matchId} active={live} /><SiteViewerBadge /></>}
         header={
           <div
             data-theater-hide
