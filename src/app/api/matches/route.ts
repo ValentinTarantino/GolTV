@@ -587,7 +587,18 @@ export async function GET(request: NextRequest) {
   let revivedFinished = 0;
   for (const [id, entry] of Object.entries(finishedStore)) {
     if (activeIds.has(id) || finishedNow - entry.finishedAt > FINISHED_GRACE_MS) continue;
-    matches.push({ ...entry.match, status: { short: "FT", long: "Finalizado", elapsed: null } });
+    const revived = { ...entry.match, status: { short: "FT" as const, long: "Finalizado", elapsed: null } };
+    // The dedup winner's id can flip between provider agendas, so the store
+    // may hold the same fixture under two ids. Revive it once — match on
+    // league + day + team pair, not on the provider slug hash.
+    const alreadyListed = matches.some(
+      (m) =>
+        m.league.id === revived.league.id &&
+        toArgentinaDate(m.date) === toArgentinaDate(revived.date) &&
+        matchTeamsPair(m.homeTeam.name, m.awayTeam.name, revived.homeTeam.name, revived.awayTeam.name)
+    );
+    if (alreadyListed) continue;
+    matches.push(revived);
     nextFinished[id] = entry;
     revivedFinished += 1;
   }
