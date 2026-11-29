@@ -9,8 +9,11 @@ export function parsePlayerFiveAgenda(data: unknown) {
   if (!Array.isArray(events)) return [];
   return events.flatMap((event) => {
     if (typeof event?.evento !== "string" || typeof event.fecha !== "string") return [];
-    // Check if event name starts with Primera Nacional (not Femenina)
-    const isPrimeraNacionalByEvent = /^(?:Primera\s+(?:B\s+)?Nacional|B\s+Nacional|Nacional\s+B)\s*:/i.test(event.evento)
+    // Check if event name starts with Primera Nacional (not Femenina).
+    // The aggregator also labels the same Argentine second tier plainly as
+    // "Primera B:" / "Primera B Metropolitana:" — that is the Primera
+    // Nacional card, not a different competition.
+    const isPrimeraNacionalByEvent = /^(?:Primera\s+(?:B\s+)?Nacional|B\s+Nacional|Nacional\s+B|Primera\s+B(?:\s+Metropolitana)?)\s*:/i.test(event.evento)
       && !/femenina/i.test(event.evento);
     // Also check competencia field if present
     const competition = event.competencia

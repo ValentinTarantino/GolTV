@@ -156,6 +156,7 @@ function WatchPageInner({
       </div>
 
       <WatchTheater ref={theaterRef} externalFullscreenEntry title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
+        toolbarBadge={<ViewerBadge matchId={matchId} active={live} />}
         header={
           <div
             data-theater-hide

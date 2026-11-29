@@ -123,6 +123,31 @@ function findBestMatch(teams: SportsDBTeam[], query: string): SportsDBTeam | nul
   return null;
 }
 
+// Argentine second-tier clubs (Primera B / Primera Nacional) whose names
+// collide with European clubs in the generic catalogs — "Arsenal" in an
+// Argentine fixture is Arsenal de Sarandí, never the Premier League side.
+// Country-scoped on purpose: these keys must not leak into international
+// fixtures. Keys are normalize()d team names.
+const ARGENTINA_CLUB_BADGES: Record<string, string> = {
+  // Arsenal de Sarandí (Primera B Metropolitana)
+  arsenal: "https://r2.thesportsdb.com/images/media/team/badge/t5yzu71580842576.png",
+  arsenaldesarandi: "https://r2.thesportsdb.com/images/media/team/badge/t5yzu71580842576.png",
+  // Talleres de Remedios de Escalada (providers also drop "de Escalada")
+  talleresderemediosdeescalada:
+    "https://r2.thesportsdb.com/images/media/team/badge/f08ex91690264922.png",
+  talleresderemedios: "https://r2.thesportsdb.com/images/media/team/badge/f08ex91690264922.png",
+  talleresremedios: "https://r2.thesportsdb.com/images/media/team/badge/f08ex91690264922.png",
+  talleresremediosdeescalada:
+    "https://r2.thesportsdb.com/images/media/team/badge/f08ex91690264922.png",
+  // Deportivo Camioneros
+  deportivocamioneros: "https://r2.thesportsdb.com/images/media/team/badge/cn9o0z1775838733.png",
+  atleticocamioneros: "https://r2.thesportsdb.com/images/media/team/badge/cn9o0z1775838733.png",
+  camioneros: "https://r2.thesportsdb.com/images/media/team/badge/cn9o0z1775838733.png",
+  // Deportivo Armenio
+  deportivoarmenio: "https://r2.thesportsdb.com/images/media/team/badge/7m7dub1677993920.png",
+  armenio: "https://r2.thesportsdb.com/images/media/team/badge/7m7dub1677993920.png",
+};
+
 const DIRECT_TEAM_BADGES: Record<string, string> = {
   // EuroLeague/Liga U club without a crest on the provider CDN.
   casademontzaragoza: "https://upload.wikimedia.org/wikipedia/en/b/bc/Casademont_Zaragoza.svg",
@@ -864,6 +889,13 @@ export function peekTeamLogo(teamName: string, country?: string): string | null 
 
   if (key === "liverpool" && country === "Uruguay") {
     return "https://r2.thesportsdb.com/images/media/team/badge/0xat6f1678717839.png";
+  }
+
+  // Country-scoped Argentine club badges must resolve before the generic
+  // promiedos/SportsDB lookups, which would hand "Arsenal" the English crest.
+  if (country === "Argentina") {
+    const argentinaBadge = ARGENTINA_CLUB_BADGES[key];
+    if (argentinaBadge) return argentinaBadge;
   }
 
   const directBadge = DIRECT_TEAM_BADGES[key];

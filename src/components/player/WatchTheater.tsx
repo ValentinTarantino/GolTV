@@ -20,10 +20,13 @@ interface WatchTheaterProps {
   /** When the host draws the fullscreen entry button itself, the theater only
    *  renders the toolbar once it is expanded (to offer "salir"). */
   externalFullscreenEntry?: boolean;
+  /** Extra content pinned inside the toolbar (visible in expanded mode even
+   *  though the header is hidden) — e.g. the live viewer badge. */
+  toolbarBadge?: ReactNode;
   ref?: Ref<WatchTheaterHandle>;
 }
 
-export default function WatchTheater({ title, chat, header, children, fullscreenEnabled = true, externalFullscreenEntry = false, ref }: WatchTheaterProps) {
+export default function WatchTheater({ title, chat, header, children, fullscreenEnabled = true, externalFullscreenEntry = false, toolbarBadge, ref }: WatchTheaterProps) {
   const { t } = useLanguage();
   const container = useRef<HTMLDivElement>(null);
   const ownsFullscreen = useRef(false);
@@ -176,6 +179,7 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
       <div className="watch-theater-body grid gap-4 sm:gap-5">
       <div className="watch-theater-header" data-theater-hide>{header}</div>
       {(fullscreenEnabled || expanded) && (expanded || !externalFullscreenEntry) && <div className="watch-theater-toolbar flex flex-wrap items-center justify-end gap-2">
+        {toolbarBadge}
         <p className="watch-theater-title hidden min-w-0 flex-1 truncate text-sm font-bold text-white">{title}</p>
         {expanded && (
           <button
