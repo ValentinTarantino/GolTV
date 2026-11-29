@@ -14,7 +14,7 @@ import DiscordIcon from "@/components/icons/DiscordIcon";
 import XIcon from "@/components/icons/XIcon";
 
 const SOCIAL_LINKS = [
-  { href: "https://discord.gg/WWSkcyBrx", label: "Discord", Icon: DiscordIcon },
+  { href: "https://discord.gg/g6c3SJG8G", label: "Discord", Icon: DiscordIcon },
   { href: "https://x.com/GOLTVLIBRE", label: "X", Icon: XIcon },
 ] as const;
 
