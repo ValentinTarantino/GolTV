@@ -583,9 +583,55 @@ function isMlsLeagueLabel(normalized: string): boolean {
   return /^(?:(?:usa|united states) )?(?:mls|major league soccer)(?: \d{4})?(?: (?:regular season|playoffs?|eastern conference|western conference))?$/.test(normalized);
 }
 
+/**
+ * Latin American baseball clubs that agenda providers file under generic
+ * country buckets ("Liga Colombia", "Liga Venezuela"...). Team names alone
+ * carry no "baseball" keyword, so they need an explicit list. Names are
+ * normalized (lowercase, no accents) and matched as whole phrases — short
+ * ambiguous ones like "patriotas" or "leones" are only blocked in their full
+ * baseball form so football clubs (Patriotas Boyacá, Leones FC) survive.
+ */
+const NON_FOOTBALL_CLUB_NAMES = [
+  // Liga Colombiana de Béisbol Profesional
+  "toros de sincelejo", "toros sincelejo",
+  "leones de barranquilla",
+  "caimanes de barranquilla", "caimanes",
+  "indios de cartagena",
+  "bravos de margarita",
+  "cangrejeros de puerto cabello", "cangrejeros",
+  "vaqueros de monteria", "vaqueros",
+  "patriotas de bogota",
+  "piratas de campeche",
+  // Liga de Béisbol Profesional Dominicano
+  "aguilas cibarenas", "leones del escogido", "tigres del licey",
+  // Liga Venezolana de Béisbol Profesional
+  "navegantes del magallanes", "tigres de aragua", "leones del caracas",
+  "cardenales de lara", "aguilas del zulia", "tiburones de la guaira",
+  // Puerto Rico / Panamá
+  "criollos de caguas", "toros de chiriqui",
+];
+
+const NON_FOOTBALL_CLUB_PATTERN = new RegExp(
+  `\\b(?:${NON_FOOTBALL_CLUB_NAMES.join("|")})\\b`,
+  "i"
+);
+
+function containsNonFootballClubSignal(value: string): boolean {
+  const normalized = value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return NON_FOOTBALL_CLUB_PATTERN.test(normalized);
+}
+
 export function isMenFootballMatch(leagueName: string, homeTeam = "", awayTeam = ""): boolean {
+  const teamsText = `${homeTeam} ${awayTeam}`;
   return isFootballLeagueName(leagueName)
-    && !containsWomensFootballSignal(leagueName + " " + homeTeam + " " + awayTeam);
+    && !containsWomensFootballSignal(leagueName + " " + teamsText)
+    && !containsNonFootballClubSignal(teamsText);
 }
 
 export function isFootballLeagueName(plLeagueName: string): boolean {
@@ -856,6 +902,8 @@ export const PROMIEDOS_ALIASES: Record<string, string> = {
   "athleticopr": "athleticoparanaense",
   "atleticopr": "athleticoparanaense",
   "atleticoparanaense": "athleticoparanaense",
+  "atleticomg": "atleticomineiro",
+  "atleticomineiro": "atleticomineiro",
   "banfield": "banfield",
   "bayern": "bayernmunich",
   "bayernmunchen": "bayernmunich",

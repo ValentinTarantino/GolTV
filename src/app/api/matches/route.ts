@@ -13,7 +13,7 @@ import { channelsSignalAlive, matchSignalCheck } from "@/lib/signal-alive";
 import { getBroadcastChannels, LEAGUE_LOGOS, isMenFootballMatch, SUPPORTED_LEAGUES, hasParaguayanClub, FINISHED_STATUSES, LIVE_STATUSES, SPORTS_MEDIA_BASE } from "@/lib/constants";
 import { getTeamLogo, peekTeamLogo } from "@/lib/team-logos";
 import { leagueRanks, loadLeagueOrder } from "@/lib/league-order";
-import { espnSlugsForLeague, espnSlugsForLeagues, findEspnEvent, loadEspnScoreboards } from "@/lib/espn-scores";
+import { espnSlugsForLeague, espnSlugsForLeagues, findEspnEvent, loadEspnScoreboards, loadEspnScoreboardsByDate } from "@/lib/espn-scores";
 import { findSportplusScoreEvent, listSportplusScores, type SportplusScoreEvent } from "@/lib/lpf-matches";
 import { getCache, setCache } from "@/lib/cache";
 import { openImageToken, proxyImageUrl } from "@/lib/public-url";
@@ -492,6 +492,60 @@ export async function GET(request: NextRequest) {
     });
     for (let i = matches.length - 1; i >= 0; i--) {
       if (drop.has(i)) matches.splice(i, 1);
+    }
+  }
+
+  // Agenda providers sometimes republish a finished fixture with the kickoff
+  // shifted ~a day — the whole previous day's slate reappears as "today".
+  // ESPN's dated scoreboards are authoritative: when the same pairing already
+  // has a played status on an earlier day, the listed card is a ghost and is
+  // dropped. Only near-term fixtures are checked; far-future cards can't be
+  // stale republished results.
+  const PHANTOM_WINDOW_MS = 4 * 24 * 60 * 60 * 1000;
+  const PHANTOM_LOOKBACK_DAYS = 2;
+  const nowMs = Date.now();
+  const argDay = (iso: string) =>
+    new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  const shiftDay = (ymd: string, delta: number) => {
+    const d = new Date(`${ymd}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10).replace(/-/g, "");
+  };
+  const pastRequests = new Map<string, { slug: string; dates: string }>();
+  const matchPastDates = new Map<Match, string[]>();
+  for (const m of matches) {
+    if (Math.abs(new Date(m.date).getTime() - nowMs) > PHANTOM_WINDOW_MS) continue;
+    const day = argDay(m.date);
+    const pastDates = Array.from({ length: PHANTOM_LOOKBACK_DAYS }, (_, i) => shiftDay(day, -(i + 1)));
+    matchPastDates.set(m, pastDates);
+    for (const slug of espnSlugsForLeague(m.league.id)) {
+      for (const dates of pastDates) {
+        pastRequests.set(`${slug}|${dates}`, { slug, dates });
+      }
+    }
+  }
+  if (pastRequests.size > 0) {
+    const pastBoards = await loadEspnScoreboardsByDate([...pastRequests.values()]);
+    const phantom = new Set<Match>();
+    for (const [m, pastDates] of matchPastDates) {
+      const slugs = espnSlugsForLeague(m.league.id);
+      for (const slug of slugs) {
+        for (const dates of pastDates) {
+          const played = (pastBoards.get(`${slug}|${dates}`) ?? []).some(
+            (e) => e.statusShort !== "NS" && matchTeamsPair(m.homeTeam.name, m.awayTeam.name, e.home, e.away)
+          );
+          if (played) {
+            phantom.add(m);
+            break;
+          }
+        }
+        if (phantom.has(m)) break;
+      }
+    }
+    if (phantom.size > 0) {
+      for (let i = matches.length - 1; i >= 0; i--) {
+        if (phantom.has(matches[i])) matches.splice(i, 1);
+      }
     }
   }
 

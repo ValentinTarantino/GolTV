@@ -11,6 +11,8 @@ import { matchTeamsPair } from "./team-matching";
 
 const SCOREBOARD_BASE = (process.env.ESPN_SCOREBOARD_BASE?.trim() ?? "").replace(/\/+$/, "");
 const CACHE_TTL_MS = 20_000;
+/** Dated scoreboards are historical data — results don't change minute to minute. */
+const DATED_CACHE_TTL_MS = 10 * 60_000;
 const FETCH_TIMEOUT_MS = 8_000;
 
 /** Our league id -> ESPN scoreboard slugs (a league can span two comps). */
@@ -114,14 +116,19 @@ function parseEvent(raw: RawEvent): EspnEvent | null {
   };
 }
 
-async function fetchSlug(slug: string): Promise<EspnEvent[]> {
+async function fetchSlug(slug: string, dates?: string): Promise<EspnEvent[]> {
   if (!SCOREBOARD_BASE) return [];
   const store = cache();
-  const hit = store.get(slug);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.events;
+  const key = dates ? `${slug}|${dates}` : slug;
+  const hit = store.get(key);
+  const ttl = dates ? DATED_CACHE_TTL_MS : CACHE_TTL_MS;
+  if (hit && Date.now() - hit.at < ttl) return hit.events;
 
   try {
-    const res = await fetch(`${SCOREBOARD_BASE}/${slug}/scoreboard`, {
+    const url = dates
+      ? `${SCOREBOARD_BASE}/${slug}/scoreboard?dates=${dates}`
+      : `${SCOREBOARD_BASE}/${slug}/scoreboard`;
+    const res = await fetch(url, {
       cache: "no-store",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { "User-Agent": "goltv-libre/1.0" },
@@ -131,11 +138,11 @@ async function fetchSlug(slug: string): Promise<EspnEvent[]> {
     const events = (data.events ?? [])
       .map(parseEvent)
       .filter((e): e is EspnEvent => e !== null);
-    store.set(slug, { at: Date.now(), events });
+    store.set(key, { at: Date.now(), events });
     return events;
   } catch {
     // Keep stale data rather than nothing; empty on first failure.
-    store.set(slug, { at: Date.now(), events: hit?.events ?? [] });
+    store.set(key, { at: Date.now(), events: hit?.events ?? [] });
     return hit?.events ?? [];
   }
 }
@@ -158,6 +165,20 @@ export function espnSlugsForLeagues(leagueIds: Iterable<number>): string[] {
 export async function loadEspnScoreboards(slugs: string[]): Promise<Map<string, EspnEvent[]>> {
   const entries = await Promise.all(
     slugs.map(async (slug) => [slug, await fetchSlug(slug)] as const)
+  );
+  return new Map(entries);
+}
+
+/**
+ * Fetches dated scoreboards (past days, where results are final) keyed by
+ * `${slug}|${yyyymmdd}`. Used to spot fixtures an agenda republished with a
+ * shifted kickoff: ESPN already has the same pairing played on an earlier day.
+ */
+export async function loadEspnScoreboardsByDate(
+  requests: { slug: string; dates: string }[]
+): Promise<Map<string, EspnEvent[]>> {
+  const entries = await Promise.all(
+    requests.map(async ({ slug, dates }) => [`${slug}|${dates}`, await fetchSlug(slug, dates)] as const)
   );
   return new Map(entries);
 }
