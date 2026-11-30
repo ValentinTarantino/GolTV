@@ -82,6 +82,8 @@ async function ensureIndexes(db: Db): Promise<void> {
   const deleted = db.collection(CHAT_DELETED_COLLECTION);
   await Promise.all([
     chat.createIndex({ matchId: 1, ts: 1 }),
+    // Rate-limit lookup: canSend() finds the latest message per nick
+    chat.createIndex({ nick: 1, ts: -1 }),
     // Auto-delete messages older than 24h
     chat.createIndex({ ts: 1 }, { expireAfterSeconds: CHAT_TTL_SECONDS }),
     // Tombstones follow the same lifetime as the messages they remove

@@ -31,14 +31,16 @@ const chatGetSchema = z.object({
 
 export async function GET(request: Request) {
   const clientIP = getClientIP(request);
-  if (await isIPBanned(clientIP)) {
+  const [banned, validation] = await Promise.all([
+    isIPBanned(clientIP),
+    validateQuery(request, chatGetSchema),
+  ]);
+  if (banned) {
     return Response.json(
       { error: "Access denied" },
       { status: 403, headers: { [BANNED_HEADER]: "1" } }
     );
   }
-
-  const validation = await validateQuery(request, chatGetSchema);
   if ("error" in validation) return validation.error;
 
   const { matchId, offset } = validation.data;
@@ -71,14 +73,16 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const clientIP = getClientIP(request);
-  if (await isIPBanned(clientIP)) {
+  const [banned, validation] = await Promise.all([
+    isIPBanned(clientIP),
+    validateBody(request, chatPostSchema),
+  ]);
+  if (banned) {
     return Response.json(
       { error: "Access denied" },
       { status: 403, headers: { [BANNED_HEADER]: "1" } }
     );
   }
-
-  const validation = await validateBody(request, chatPostSchema);
   if ("error" in validation) return validation.error;
 
   const { matchId, nick, text, nickColor, textColor, replyTo } = validation.data;

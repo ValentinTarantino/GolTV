@@ -264,8 +264,10 @@ export async function getChatMessages(matchId: string, offset: number): Promise<
         .sort({ ts: 1 })
         .toArray();
       
-      // If we got messages from MongoDB, also update cache for fallback
-      if (messages.length > 0) {
+      // If we got messages from MongoDB, also update cache for fallback —
+      // but only on a full read (offset 0): a paged read would overwrite the
+      // fallback store with a partial tail.
+      if (messages.length > 0 && offset === 0) {
         const chatMessages = messages.map(({ id, matchId: mid, nick, text, ts, ip, nickColor, textColor, isAdmin, replyTo }) => ({
           id,
           matchId: mid,
