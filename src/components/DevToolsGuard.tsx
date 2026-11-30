@@ -59,6 +59,12 @@ export default function DevToolsGuard() {
     let timer: ReturnType<typeof setInterval> | null = null;
     let isAdmin = false;
 
+    // Phones/tablets can't open DevTools at all (remote inspect needs a
+    // desktop + cable), so the guard only produces false positives there:
+    // the on-screen keyboard and collapsing browser chrome shrink the
+    // viewport enough to trip the size heuristic and blank the tab.
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+
     // Swallow the usual DevTools shortcuts for regular visitors. Admins keep
     // them — the flag flips once /api/admin/session resolves.
     const onKeyDown = (e: KeyboardEvent) => {
