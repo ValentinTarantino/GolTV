@@ -348,6 +348,25 @@ export async function GET(request: NextRequest) {
           elapsed: null,
         };
       }
+      // A provider can list the same fixture twice with the kickoff shifted
+      // by ~a day. If the surviving card still points at a future kickoff
+      // while this record's already started, adopt the real date/status —
+      // otherwise a finished match keeps showing as "Próximamente".
+      const incomingTs = Date.parse(entry.dateISO);
+      if (
+        existing.status.short === "NS" &&
+        status !== "NS" &&
+        Number.isFinite(incomingTs) &&
+        incomingTs <= Date.now()
+      ) {
+        existing.date = entry.dateISO;
+        existing.timestamp = Math.floor(incomingTs / 1000);
+        existing.status = {
+          short: status,
+          long: status === "FT" ? "Finalizado" : "En Juego",
+          elapsed: null,
+        };
+      }
       if (entry.embeds) {
         const sources = existing._eventSources ?? [];
         const urls = new Set(sources.map((source) => source.embedIframe));
