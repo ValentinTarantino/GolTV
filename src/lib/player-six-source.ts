@@ -31,6 +31,32 @@ function providerLogoUrl(raw: string): string {
 }
 const PARAM_ORDER = ["matchId", "leagueId", "seasonId", "sportType", "language", "stream"];
 
+// ---------- upstream guard ----------
+// The feed rate-limits hard (HTTP 429). Without a breaker, every agenda
+// poll refires match/detail + stream/detail per live match the moment the
+// short caches expire, which sustains the ban. While the breaker is open
+// all feed calls fail fast locally; concurrent misses share one upstream
+// request through the in-flight map.
+let feedBackoffUntil = 0;
+const FEED_BACKOFF_MS = 60_000;
+const inflight = new Map<string, Promise<unknown>>();
+
+function feedReady(): void {
+  if (Date.now() < feedBackoffUntil) throw new Error("feed cooling down");
+}
+
+function feedNote(status: number): void {
+  if (status === 429 || status === 403) feedBackoffUntil = Date.now() + FEED_BACKOFF_MS;
+}
+
+function dedupe<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const hit = inflight.get(key);
+  if (hit) return hit as Promise<T>;
+  const p = fn().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -177,24 +203,29 @@ async function getBsTokens(codes: number[], extra: Record<string, unknown> = {},
     const m = new Map<number, string>(Object.entries(cached).map(([k, v]) => [Number(k), v as string]));
     return m;
   }
-  // bs accepts repeated `code=` params plus the same context params as the call
-  const extraQ = Object.entries(extra)
-    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
-    .join("&");
-  const q =
-    codes.map((c) => `code=${c}`).join("&") +
-    "&stream=true&sportType=" +
-    sportType +
-    (extraQ ? "&" + extraQ : "");
-  const r = await fetch(`${API}/api/common/bs?${q}`, { headers: headers() });
-  if (!r.ok) throw new Error(`feed bs ${r.status}`);
-  const buf = Buffer.from(await r.arrayBuffer());
-  const kv = parseBsKv(buf);
-  await setCache(cacheKey, Object.fromEntries(kv), 60_000);
-  return kv;
+  return dedupe(`bs:${cacheKey}`, async () => {
+    feedReady();
+    // bs accepts repeated `code=` params plus the same context params as the call
+    const extraQ = Object.entries(extra)
+      .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+      .join("&");
+    const q =
+      codes.map((c) => `code=${c}`).join("&") +
+      "&stream=true&sportType=" +
+      sportType +
+      (extraQ ? "&" + extraQ : "");
+    const r = await fetch(`${API}/api/common/bs?${q}`, { headers: headers() });
+    feedNote(r.status);
+    if (!r.ok) throw new Error(`feed bs ${r.status}`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    const kv = parseBsKv(buf);
+    await setCache(cacheKey, Object.fromEntries(kv), 60_000);
+    return kv;
+  });
 }
 
 async function signedGet(endpoint: string, code: number, params: Record<string, unknown>, bsExtra: Record<string, unknown> = {}, sportType = SPORT_TYPE): Promise<Buffer> {
+  feedReady();
   const kv = await getBsTokens([code], bsExtra, sportType);
   const token = kv.get(code);
   if (!token) throw new Error(`feed bs token missing for ${code}`);
@@ -202,6 +233,7 @@ async function signedGet(endpoint: string, code: number, params: Record<string, 
   const prefix = `/sfver${signHash(p)}${token}`;
   const url = `${API}${prefix}/api/${endpoint}?${qs(p)}`;
   const r = await fetch(url, { headers: headers() });
+  feedNote(r.status);
   if (!r.ok) throw new Error(`feed ${endpoint} ${r.status}`);
   return Buffer.from(await r.arrayBuffer());
 }
@@ -224,7 +256,9 @@ async function getMatchList(): Promise<FeedMatch[]> {
   const cacheKey = "feed-matches-live";
   const cached = await getCache<FeedMatch[]>(cacheKey);
   if (cached) return cached;
-  const buf = await signedGet("match/live", 100, { sportType: SPORT_TYPE, stream: true });
+  const buf = await dedupe(`live:${SPORT_TYPE}`, () =>
+    signedGet("match/live", 100, { sportType: SPORT_TYPE, stream: true })
+  );
   const data = pbData(buf);
   const matches: FeedMatch[] = [];
   for (const m of pbSubMsgs(data, 1)) {
@@ -277,20 +311,22 @@ async function getMatchStreams(matchId: number, sportType = SPORT_TYPE): Promise
   const cacheKey = `feed-streams-${sportType}-${matchId}`;
   const cached = await getCache<FeedStream[]>(cacheKey);
   if (cached) return cached;
-  const buf = await signedGet("match/detail", 102, { matchId, sportType, stream: true }, { matchId }, sportType);
-  const data = pbData(buf);
-  const streams: FeedStream[] = [];
-  for (const s of pbSubMsgs(data, 2)) {
-    const streamId = pbVarint(s, 1);
-    if (!streamId) continue;
-    // siteType is field 9 (e.g. 2001); field 8 is an internal channel class
-    const siteType = pbVarint(s, 9) ?? pbVarint(s, 8) ?? 1;
-    const nameField = pbFields(s).find((e) => e.f === 3 && e.d);
-    const name = nameField?.d ? nameField.d.toString("utf8") : `Stream ${streams.length + 1}`;
-    streams.push({ streamId, name, siteType });
-  }
-  await setCache(cacheKey, streams, 60_000);
-  return streams;
+  return dedupe(`streams:${sportType}:${matchId}`, async () => {
+    const buf = await signedGet("match/detail", 102, { matchId, sportType, stream: true }, { matchId }, sportType);
+    const data = pbData(buf);
+    const streams: FeedStream[] = [];
+    for (const s of pbSubMsgs(data, 2)) {
+      const streamId = pbVarint(s, 1);
+      if (!streamId) continue;
+      // siteType is field 9 (e.g. 2001); field 8 is an internal channel class
+      const siteType = pbVarint(s, 9) ?? pbVarint(s, 8) ?? 1;
+      const nameField = pbFields(s).find((e) => e.f === 3 && e.d);
+      const name = nameField?.d ? nameField.d.toString("utf8") : `Stream ${streams.length + 1}`;
+      streams.push({ streamId, name, siteType });
+    }
+    await setCache(cacheKey, streams, 60_000);
+    return streams;
+  });
 }
 
 async function resolveStreamUrl(stream: FeedStream, matchId: number, sportType = SPORT_TYPE): Promise<string | null> {
@@ -304,33 +340,40 @@ async function resolveStreamUrl(stream: FeedStream, matchId: number, sportType =
     matchId,
     sportType,
   };
-  const url = `${API}/api/stream/detail?${qs(params)}`;
-  const r = await fetch(url, { headers: headers() });
-  if (!r.ok) return null;
-  const buf = Buffer.from(await r.arrayBuffer());
-  const data = pbData(buf);
-  // PBStreamResp carries the playlist URL ROT47-obfuscated inside a string
-  // field, wrapped in marker bytes before `https://` and after `.m3u8`.
-  const candidates: string[] = [];
-  const walk = (b: Buffer, depth: number) => {
-    if (depth > 5) return;
-    for (const e of pbFields(b)) {
-      if (!e.d) continue;
-      const raw = e.d.toString("latin1");
-      if (e.d.length >= 4 && e.d.length < 2000 && /^[\x20-\x7e]+$/.test(raw)) {
-        candidates.push(raw);
-      } else if (e.d.length < 20000) {
-        walk(e.d, depth + 1);
+  return dedupe(`stream:${sportType}:${matchId}:${stream.streamId}`, async () => {
+    feedReady();
+    const url = `${API}/api/stream/detail?${qs(params)}`;
+    const r = await fetch(url, { headers: headers() });
+    feedNote(r.status);
+    // Rate-limit/auth failures mean "we don't know", not "no stream" —
+    // throw so liveness probes keep the card instead of hiding it.
+    if (r.status === 429 || r.status === 403) throw new Error(`feed stream/detail ${r.status}`);
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    const data = pbData(buf);
+    // PBStreamResp carries the playlist URL ROT47-obfuscated inside a string
+    // field, wrapped in marker bytes before `https://` and after `.m3u8`.
+    const candidates: string[] = [];
+    const walk = (b: Buffer, depth: number) => {
+      if (depth > 5) return;
+      for (const e of pbFields(b)) {
+        if (!e.d) continue;
+        const raw = e.d.toString("latin1");
+        if (e.d.length >= 4 && e.d.length < 2000 && /^[\x20-\x7e]+$/.test(raw)) {
+          candidates.push(raw);
+        } else if (e.d.length < 20000) {
+          walk(e.d, depth + 1);
+        }
       }
+    };
+    walk(data, 0);
+    for (const c of candidates) {
+      const dec = rot47(c);
+      const m = dec.match(/https?:\/\/[^\s"']+?\.m3u8/i);
+      if (m) return m[0];
     }
-  };
-  walk(data, 0);
-  for (const c of candidates) {
-    const dec = rot47(c);
-    const m = dec.match(/https?:\/\/[^\s"']+?\.m3u8/i);
-    if (m) return m[0];
-  }
-  return null;
+    return null;
+  });
 }
 
 // ---------- fighting events ----------
@@ -356,12 +399,14 @@ export async function listFightingEvents(): Promise<FightingEvent[]> {
   const cacheKey = "feed-fighting-live";
   const cached = await getCache<FightingEvent[]>(cacheKey);
   if (cached) return cached;
-  const buf = await signedGet(
-    "match/live",
-    100,
-    { sportType: FIGHTING_SPORT_TYPE, stream: true },
-    {},
-    FIGHTING_SPORT_TYPE
+  const buf = await dedupe(`live:${FIGHTING_SPORT_TYPE}`, () =>
+    signedGet(
+      "match/live",
+      100,
+      { sportType: FIGHTING_SPORT_TYPE, stream: true },
+      {},
+      FIGHTING_SPORT_TYPE
+    )
   );
   const data = pbData(buf);
   const events: FightingEvent[] = [];
@@ -400,12 +445,14 @@ export async function listMotorsportMatches(): Promise<MotorsportMatch[]> {
   const cacheKey = "feed-motorsport-live";
   const cached = await getCache<MotorsportMatch[]>(cacheKey);
   if (cached) return cached;
-  const buf = await signedGet(
-    "match/live",
-    100,
-    { sportType: MOTORSPORT_SPORT_TYPE, stream: true },
-    {},
-    MOTORSPORT_SPORT_TYPE
+  const buf = await dedupe(`live:${MOTORSPORT_SPORT_TYPE}`, () =>
+    signedGet(
+      "match/live",
+      100,
+      { sportType: MOTORSPORT_SPORT_TYPE, stream: true },
+      {},
+      MOTORSPORT_SPORT_TYPE
+    )
   );
   const data = pbData(buf);
   const matches: MotorsportMatch[] = [];
@@ -435,11 +482,12 @@ export async function listMotorsportMatches(): Promise<MotorsportMatch[]> {
   return matches;
 }
 
-export async function findMotorsportStreams(matchId: number): Promise<Channel[]> {
+export async function findMotorsportStreams(matchId: number, throwOnError = false): Promise<Channel[]> {
   if (!API || !REFERER || !DIGIT) return [];
   try {
     return await channelsForMatch(matchId, MOTORSPORT_SPORT_TYPE);
   } catch (e) {
+    if (throwOnError) throw e;
     console.error("[feed] findMotorsportStreams failed:", e);
     return [];
   }
@@ -498,12 +546,14 @@ async function listSportMatches(
   const cacheKey = `feed-${cacheTag}-live`;
   const cached = await getCache<BasketballMatch[]>(cacheKey);
   if (cached) return cached;
-  const buf = await signedGet(
-    "match/live",
-    100,
-    { sportType, stream: true },
-    {},
-    sportType
+  const buf = await dedupe(`live:${sportType}`, () =>
+    signedGet(
+      "match/live",
+      100,
+      { sportType, stream: true },
+      {},
+      sportType
+    )
   );
   const data = pbData(buf);
   const matches: BasketballMatch[] = [];
@@ -554,21 +604,23 @@ export function listTennisMatches(): Promise<BasketballMatch[]> {
   return listSportMatches(TENNIS_SPORT_TYPE, "Tennis", "tennis", 20);
 }
 
-export async function findTennisStreams(matchId: number): Promise<Channel[]> {
+export async function findTennisStreams(matchId: number, throwOnError = false): Promise<Channel[]> {
   if (!API || !REFERER || !DIGIT) return [];
   try {
     return await channelsForMatch(matchId, TENNIS_SPORT_TYPE);
   } catch (e) {
+    if (throwOnError) throw e;
     console.error("[feed] findTennisStreams failed:", e);
     return [];
   }
 }
 
-export async function findBasketballStreams(matchId: number): Promise<Channel[]> {
+export async function findBasketballStreams(matchId: number, throwOnError = false): Promise<Channel[]> {
   if (!API || !REFERER || !DIGIT) return [];
   try {
     return await channelsForMatch(matchId, BASKETBALL_SPORT_TYPE);
   } catch (e) {
+    if (throwOnError) throw e;
     console.error("[feed] findBasketballStreams failed:", e);
     return [];
   }
@@ -594,7 +646,10 @@ async function channelsForMatch(matchId: number, sportType: number): Promise<Cha
         streamId: s.streamId,
         siteType: s.siteType,
       });
-    } catch {
+    } catch (e) {
+      // Feed-level failures (429 cooldown, rate limit) are "unknown", not
+      // "no stream" — propagate so callers can tell the difference.
+      if (Date.now() < feedBackoffUntil) throw e;
     }
   }
   return channels;
@@ -612,11 +667,12 @@ export async function findPlayerSixStreams(homeTeam: string, awayTeam: string): 
   }
 }
 
-export async function findFightingStreams(matchId: number): Promise<Channel[]> {
+export async function findFightingStreams(matchId: number, throwOnError = false): Promise<Channel[]> {
   if (!API || !REFERER || !DIGIT) return [];
   try {
     return await channelsForMatch(matchId, FIGHTING_SPORT_TYPE);
   } catch (e) {
+    if (throwOnError) throw e;
     console.error("[feed] findFightingStreams failed:", e);
     return [];
   }

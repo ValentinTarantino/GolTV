@@ -76,7 +76,7 @@ export async function GET(): Promise<Response> {
           : now - match.kickoffMs <= LIVE_WINDOW_MS
             ? "live"
             : "finished";
-      if (status === "live" && !(await matchSignalAlive(`nba:alive:${match.matchId}`, () => findBasketballStreams(match.matchId)))) {
+      if (status === "live" && !(await matchSignalAlive(`nba:alive:${match.matchId}`, () => findBasketballStreams(match.matchId, true)))) {
         statuses.set(match.matchId, "finished");
         return;
       }

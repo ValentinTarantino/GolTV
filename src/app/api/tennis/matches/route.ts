@@ -71,7 +71,7 @@ export async function GET(): Promise<Response> {
     await Promise.all(
       inWindow.map(async (m) => {
         const alive = await matchSignalAlive(`tennis:alive:${m.matchId}`, () =>
-          findTennisStreams(m.matchId)
+          findTennisStreams(m.matchId, true)
         );
         if (!alive) deadLive.add(m.matchId);
       })

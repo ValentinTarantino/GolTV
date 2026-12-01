@@ -21,7 +21,7 @@ const LIVE_WINDOW_MS = 4 * 60 * 60 * 1000;
 // the live window get their playlists probed; only a live answer keeps the
 // "live" badge.
 function eventSignalAlive(matchId: number): Promise<boolean> {
-  return matchSignalAlive(`motor:alive:${matchId}`, () => findMotorsportStreams(matchId));
+  return matchSignalAlive(`motor:alive:${matchId}`, () => findMotorsportStreams(matchId, true));
 }
 
 export interface MotorsportEvent {
