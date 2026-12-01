@@ -9,7 +9,7 @@ import { matchTeamsPair } from "./team-matching";
 
 const CACHE_TTL = 5 * 60 * 1000;
 const pending = new Map<string, Promise<unknown>>();
-const NON_FOOTBALL = /\b(nhl|nba|nfl|mlb|basketball|baseball|hockey|tennis|tenis|rugby|cricket|volleyball|handball|ufc|formula|moto\s?gp)\b/i;
+const NON_FOOTBALL = /\b(nhl|nba|nfl|mlb|basketball|baseball|hockey|tennis|tenis|padel|centre court|center court|rugby|cricket|volleyball|handball|ufc|formula|moto\s?gp)\b/i;
 
 // The source currently publishes these two Argentine fixtures with their
 // playback pages crossed. Keep the correction limited to this exact fixture

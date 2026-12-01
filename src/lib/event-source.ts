@@ -7,7 +7,7 @@ import { canonicalTeamForDedup } from "./fixture-identity";
 import { fetchTextWithDnsServer } from "./dns-fetch";
 import { toHlsProxyUrl, isAllowedStreamUrl } from "./hls-proxy";
 
-const NON_FOOTBALL_TEXT = /(nhl|nba|nfl|mlb|basketball|baseball|ice hockey|tennis|rugby|cricket|volleyball|handball|csgo|valorant|lol|league of legends|ufc|sports)/i;
+const NON_FOOTBALL_TEXT = /(nhl|nba|nfl|mlb|basketball|baseball|ice hockey|tennis|padel|centre court|center court|rugby|cricket|volleyball|handball|csgo|valorant|lol|league of legends|ufc|sports)/i;
 
 const PL_BASE = process.env.EVENT_SOURCE_BASE!;
 const PL_AGENDA_URL = process.env.EVENT_AGENDA_URL!;
