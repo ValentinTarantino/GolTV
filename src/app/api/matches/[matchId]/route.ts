@@ -35,6 +35,18 @@ function getClientIP(request: Request): string {
 // after switching between providers.
 export const revalidate = 0;
 
+/**
+ * Shared-link stampede guard: when the match link goes out, hundreds of
+ * viewers open it within the same minute and each request used to rerun the
+ * fixture lookup plus every provider resolution for that player mode. The
+ * provider calls are already cached internally, but the assembly still cost
+ * CPU per viewer. A few seconds of shared response collapses the burst;
+ * `?refresh=1` (the player's retry button) always bypasses it.
+ */
+const MATCH_RESPONSE_TTL_MS = 5_000;
+const matchResponseCache = new Map<string, { expiresAt: number; response: Response }>();
+const MATCH_RESPONSE_CACHE_MAX = 500;
+
 /** Serializes a match with iframe channel URLs sealed behind internal routes. */
 function respond(match: Match): Response {
   return Response.json({ match: { ...match, channels: publicChannels(match.channels) } });
@@ -42,7 +54,7 @@ function respond(match: Match): Response {
 
 export async function GET(
   request: Request,
-  { params }: { params: Promise<{ matchId: string }> }
+  context: { params: Promise<{ matchId: string }> }
 ) {
   const clientIP = getClientIP(request);
   if (await isIPBanned(clientIP)) {
@@ -52,11 +64,43 @@ export async function GET(
     );
   }
 
-  const paramsValidation = await validateParams(params, matchIdParamsSchema);
+  const { matchId } = await context.params;
+  touchRequestPresence(request, matchId);
+
+  const sp = new URL(request.url).searchParams;
+  const cacheEnabled = !process.env.JEST_WORKER_ID && sp.get("refresh") !== "1";
+  const cacheKey = [
+    matchId,
+    sp.get("player") ?? "",
+    sp.get("home") ?? "",
+    sp.get("away") ?? "",
+    sp.get("league") ?? "",
+    sp.get("streamId") ?? "",
+  ].join("|");
+  if (cacheEnabled) {
+    const hit = matchResponseCache.get(cacheKey);
+    if (hit && Date.now() < hit.expiresAt) return hit.response.clone();
+  }
+
+  const res = await computeMatch(request, context);
+  if (cacheEnabled && res.status === 200) {
+    if (matchResponseCache.size > MATCH_RESPONSE_CACHE_MAX) matchResponseCache.clear();
+    matchResponseCache.set(cacheKey, {
+      expiresAt: Date.now() + MATCH_RESPONSE_TTL_MS,
+      response: res.clone(),
+    });
+  }
+  return res;
+}
+
+async function computeMatch(
+  request: Request,
+  context: { params: Promise<{ matchId: string }> }
+): Promise<Response> {
+  const paramsValidation = await validateParams(context.params, matchIdParamsSchema);
   if ("error" in paramsValidation) return paramsValidation.error;
 
   const { matchId } = paramsValidation.data;
-  touchRequestPresence(request, matchId);
   const queryValidation = await validateQuery(request, matchIdQuerySchema);
   if ("error" in queryValidation) return queryValidation.error;
 

@@ -253,6 +253,22 @@ function inferStatus(dateISO: string): "NS" | "1H" | "FT" {
   return "1H";
 }
 
+type MatchesPayload = { matches: Match[]; date: string };
+
+const MATCHES_CACHE_TTL_MS = 3_000;
+let matchesPayloadCache: { key: string; expiresAt: number; payload: MatchesPayload } | null = null;
+let matchesPayloadInflight: { key: string; promise: Promise<MatchesPayload> } | null = null;
+
+function matchesJson(payload: MatchesPayload): Response {
+  return Response.json(payload, {
+    headers: {
+      "Cache-Control": "no-store, no-cache, must-revalidate, private",
+      "Pragma": "no-cache",
+      "Expires": "0",
+    },
+  });
+}
+
 export async function GET(request: NextRequest) {
   const clientIP = getClientIP(request);
   if (await isIPBanned(clientIP)) {
@@ -266,7 +282,38 @@ export async function GET(request: NextRequest) {
   const validation = await validateQuery(request, matchesQuerySchema);
   if ("error" in validation) return validation.error;
 
-  const requestedDate = validation.data.date;
+  // The payload is identical for every viewer on a given date, but each
+  // home poll used to rerun the whole pipeline (agendas + ESPN + dedup +
+  // probes). A busy match means dozens of polls per second; a 3s shared
+  // response plus in-flight dedup collapses them into one compute.
+  // Disabled under Jest: suites exercise the route with different mocked
+  // agendas back to back and must never see a previous test's payload.
+  const cacheEnabled = !process.env.JEST_WORKER_ID;
+  const cacheKey = validation.data.date ?? "";
+  const cached = matchesPayloadCache;
+  if (cacheEnabled && cached && cached.key === cacheKey && Date.now() < cached.expiresAt) {
+    return matchesJson(cached.payload);
+  }
+  if (cacheEnabled && matchesPayloadInflight?.key === cacheKey) {
+    return matchesJson(await matchesPayloadInflight.promise);
+  }
+  const promise = computeMatches(validation.data.date)
+    .then((payload) => {
+      matchesPayloadCache = {
+        key: cacheKey,
+        expiresAt: Date.now() + MATCHES_CACHE_TTL_MS,
+        payload,
+      };
+      return payload;
+    })
+    .finally(() => {
+      if (matchesPayloadInflight?.promise === promise) matchesPayloadInflight = null;
+    });
+  matchesPayloadInflight = { key: cacheKey, promise };
+  return matchesJson(await promise);
+}
+
+async function computeMatches(requestedDate: string | undefined): Promise<MatchesPayload> {
   // Every upstream call starts together: a slow or dead provider must not
   // serialize the whole fixture behind it. Agenda sources keep their own
   // caches, so a timed-out fetch still warms them for the next poll.
@@ -702,11 +749,5 @@ export async function GET(request: NextRequest) {
   // segment uploads never slow this route down. Bounded internally.
   await settleImagePopulates();
 
-  return Response.json({ matches, date }, { 
-    headers: { 
-      "Cache-Control": "no-store, no-cache, must-revalidate, private",
-      "Pragma": "no-cache",
-      "Expires": "0"
-    } 
-  });
+  return { matches, date };
 }
