@@ -4,7 +4,7 @@ import { useState, useEffect, use, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import RetryImage from "@/components/ui/RetryImage";
 import Link from "next/link";
-import { ArrowLeft, Maximize2, Tv } from "lucide-react";
+import { ArrowLeft, Tv } from "lucide-react";
 import VideoPlayer from "@/components/player/VideoPlayer";
 import WatchTheater, { type WatchTheaterHandle } from "@/components/player/WatchTheater";
 import ChannelSelector from "@/components/player/ChannelSelector";
@@ -144,16 +144,26 @@ function WatchPageInner({
           <ArrowLeft size={12} strokeWidth={3} />
           {t.watch.backMatches}
         </Link>
-        <button
-          type="button"
-          onClick={() => void theaterRef.current?.toggleFullscreen()}
-          className="inline-flex items-center justify-center gap-1.5 border-2 border-black bg-accent-primary px-2.5 py-1 text-[10px] font-black uppercase text-black shadow-btn transition-all hover:-translate-y-0.5 hover:bg-white sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs lg:flex-1"
-          id="watch-fullscreen-btn"
-        >
-          <Maximize2 size={12} strokeWidth={3} />
-          <span className="sm:hidden">{t.watch.fullscreenShort}</span>
-          <span className="hidden sm:inline">{t.watch.fullscreenWithChat}</span>
-        </button>
+        <div className="flex flex-1 gap-2">
+          <button
+            type="button"
+            onClick={() => void theaterRef.current?.toggleVideoOnly()}
+            className="inline-flex flex-1 items-center justify-center border-2 border-black bg-white px-2.5 py-0.5 text-[10px] font-black uppercase text-black shadow-btn transition-all hover:-translate-y-0.5 hover:bg-accent-primary sm:px-3.5 sm:py-1 sm:text-xs"
+            id="watch-video-only-btn"
+          >
+            <span className="sm:hidden">{t.watch.fullscreenVideoShort}</span>
+            <span className="hidden sm:inline">{t.watch.fullscreenVideo}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void theaterRef.current?.toggleFullscreen()}
+            className="inline-flex flex-1 items-center justify-center border-2 border-black bg-accent-primary px-2.5 py-0.5 text-[10px] font-black uppercase text-black shadow-btn transition-all hover:-translate-y-0.5 hover:bg-white sm:px-3.5 sm:py-1 sm:text-xs"
+            id="watch-fullscreen-btn"
+          >
+            <span className="sm:hidden">{t.watch.fullscreenShort}</span>
+            <span className="hidden sm:inline">{t.watch.fullscreenWithChat}</span>
+          </button>
+        </div>
       </div>
 
       <WatchTheater ref={theaterRef} externalFullscreenEntry title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}

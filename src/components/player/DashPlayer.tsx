@@ -193,13 +193,20 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
 
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
+    // iOS native video fullscreen fires these instead of fullscreenchange.
+    const onNativeFullscreenStart = () => setIsFullscreen(true);
+    const onNativeFullscreenEnd = () => setIsFullscreen(false);
 
     video.addEventListener("play", onPlay);
     video.addEventListener("pause", onPause);
+    video.addEventListener("webkitbeginfullscreen", onNativeFullscreenStart);
+    video.addEventListener("webkitendfullscreen", onNativeFullscreenEnd);
 
     return () => {
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
+      video.removeEventListener("webkitbeginfullscreen", onNativeFullscreenStart);
+      video.removeEventListener("webkitendfullscreen", onNativeFullscreenEnd);
     };
   }, []);
 
@@ -232,12 +239,27 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
 
   const toggleFullscreen = useCallback(() => {
     const container = containerRef.current;
+    const video = videoRef.current;
     if (!container) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else {
-      void container.requestFullscreen();
+    const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+    const fsElement = document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+    if (fsElement) {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen();
+      } else {
+        doc.webkitExitFullscreen?.();
+      }
+      return;
     }
+    // iPhone Safari has no element fullscreen API — the native video player
+    // owns it there, so hand the video over instead of calling a method that
+    // does not exist.
+    if (typeof container.requestFullscreen === "function") {
+      void container.requestFullscreen();
+      return;
+    }
+    const iosVideo = video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    iosVideo?.webkitEnterFullscreen?.();
   }, []);
 
   const selectQuality = useCallback((track: DashVariantTrack | null) => {

@@ -9,6 +9,9 @@ import { useLanguage } from "@/contexts/LanguageContext";
  *  layout, native fullscreen and chat state. */
 export interface WatchTheaterHandle {
   toggleFullscreen: () => Promise<void>;
+  /** Same expanded layout but with the chat hidden — the video-only mode
+   *  that also works where the native Fullscreen API is missing (iPhone). */
+  toggleVideoOnly: () => Promise<void>;
 }
 
 interface WatchTheaterProps {
@@ -35,6 +38,9 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
   const chatId = useId();
   const [expanded, setExpanded] = useState(false);
   const [chatVisible, setChatVisible] = useState(true);
+  // Video-only mode: chat is not just hidden, the toggle to bring it back is
+  // removed too — the mode is entered/exited from the page-level buttons.
+  const [videoOnly, setVideoOnly] = useState(false);
   const [chatInputFocused, setChatInputFocused] = useState(false);
 
   useEffect(() => {
@@ -63,7 +69,10 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
     document.body.classList.add("watch-theater-open");
     const onKeyDown = (event: KeyboardEvent) => {
       // Native fullscreen handles Escape itself, including iframe focus.
-      if (event.key === "Escape" && !document.fullscreenElement) setExpanded(false);
+      if (event.key === "Escape" && !document.fullscreenElement) {
+        setVideoOnly(false);
+        setExpanded(false);
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
@@ -147,31 +156,50 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
     };
   }, [chatInputFocused, expanded]);
 
-  const toggleFullscreen = useCallback(async () => {
+  const exitTheater = useCallback(async () => {
+    const element = container.current;
+    if (document.fullscreenElement && element?.contains(document.fullscreenElement)) {
+      try { await document.exitFullscreen(); } catch { /* Still allow closing the layout. */ }
+    }
+    ownsFullscreen.current = false;
+    setChatInputFocused(false);
+    setVideoOnly(false);
+    setExpanded(false);
+  }, []);
+
+  const toggleTheater = useCallback(async (withChat: boolean) => {
     const element = container.current;
     if (!element || (!fullscreenEnabled && !expanded)) return;
     if (expanded) {
-      if (document.fullscreenElement && element.contains(document.fullscreenElement)) {
-        try { await document.exitFullscreen(); } catch { /* Still allow closing the layout. */ }
+      if (withChat === !videoOnly) {
+        // Same mode requested again → leave the theater.
+        await exitTheater();
+        return;
       }
-      ownsFullscreen.current = false;
-      setChatInputFocused(false);
-      setExpanded(false);
+      // The other mode was requested → switch in place, stay expanded.
+      setVideoOnly(!withChat);
+      setChatVisible(withChat);
       return;
     }
-    setChatVisible(true);
+    setVideoOnly(!withChat);
+    setChatVisible(withChat);
     setExpanded(true);
     try {
-      await element.requestFullscreen();
-      ownsFullscreen.current = true;
+      if (typeof element.requestFullscreen === "function") {
+        await element.requestFullscreen();
+        ownsFullscreen.current = true;
+      }
     } catch {
       // Browsers without element fullscreen still get a viewport-filling mode.
     }
-  }, [expanded, fullscreenEnabled]);
+  }, [expanded, fullscreenEnabled, videoOnly, exitTheater]);
+
+  const toggleFullscreen = useCallback(() => toggleTheater(true), [toggleTheater]);
+  const toggleVideoOnly = useCallback(() => toggleTheater(false), [toggleTheater]);
 
   const buttonStyle = "inline-flex items-center justify-center gap-2 border-2 px-3 py-2 text-xs font-black uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-primary";
 
-  useImperativeHandle(ref, () => ({ toggleFullscreen }), [toggleFullscreen]);
+  useImperativeHandle(ref, () => ({ toggleFullscreen, toggleVideoOnly }), [toggleFullscreen, toggleVideoOnly]);
 
   return (
     <div ref={container} className="watch-theater" data-expanded={expanded} data-chat-visible={chatVisible}
@@ -181,7 +209,7 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
       {(fullscreenEnabled || expanded) && (expanded || !externalFullscreenEntry) && <div className="watch-theater-toolbar flex flex-wrap items-center justify-end gap-2">
         {toolbarBadge}
         <p className="watch-theater-title hidden min-w-0 flex-1 truncate text-sm font-bold text-white">{title}</p>
-        {expanded && (
+        {expanded && !videoOnly && (
           <button
             type="button"
             onClick={() => setChatVisible(visible => !visible)}
@@ -196,7 +224,7 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
         {(expanded || !externalFullscreenEntry) && (
           <button
             type="button"
-            onClick={() => void toggleFullscreen()}
+            onClick={() => void (expanded ? exitTheater() : toggleFullscreen())}
             className={`${buttonStyle} border-accent-primary bg-accent-primary text-black hover:bg-white hover:border-white`}
             aria-pressed={expanded}
           >

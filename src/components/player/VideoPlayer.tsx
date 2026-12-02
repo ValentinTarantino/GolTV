@@ -350,6 +350,9 @@ function HlsPlayer({
 
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
+    // iOS native video fullscreen fires these instead of fullscreenchange.
+    const onNativeFullscreenStart = () => setIsFullscreen(true);
+    const onNativeFullscreenEnd = () => setIsFullscreen(false);
     // The icon follows the element, including the automatic mute that waits
     // for the first picture.
     const onVolumeChange = () => {
@@ -368,6 +371,8 @@ function HlsPlayer({
     video.addEventListener("volumechange", onVolumeChange);
     video.addEventListener("loadeddata", onFirstFrame);
     video.addEventListener("playing", onFirstFrame);
+    video.addEventListener("webkitbeginfullscreen", onNativeFullscreenStart);
+    video.addEventListener("webkitendfullscreen", onNativeFullscreenEnd);
     // The source effect already restored the saved volume, but this listener
     // did not exist yet; a synthetic event brings the slider in sync.
     video.dispatchEvent(new Event("volumechange"));
@@ -378,6 +383,8 @@ function HlsPlayer({
       video.removeEventListener("volumechange", onVolumeChange);
       video.removeEventListener("loadeddata", onFirstFrame);
       video.removeEventListener("playing", onFirstFrame);
+      video.removeEventListener("webkitbeginfullscreen", onNativeFullscreenStart);
+      video.removeEventListener("webkitendfullscreen", onNativeFullscreenEnd);
     };
   }, []);
 
@@ -432,12 +439,27 @@ function HlsPlayer({
 
   const toggleFullscreen = () => {
     const container = containerRef.current;
+    const video = videoRef.current;
     if (!container) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen();
-    } else {
-      container.requestFullscreen();
+    const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+    const fsElement = document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+    if (fsElement) {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen();
+      } else {
+        doc.webkitExitFullscreen?.();
+      }
+      return;
     }
+    // iPhone Safari has no element fullscreen API — the native video player
+    // owns it there, so hand the video over instead of calling a method that
+    // does not exist.
+    if (typeof container.requestFullscreen === "function") {
+      void container.requestFullscreen();
+      return;
+    }
+    const iosVideo = video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    iosVideo?.webkitEnterFullscreen?.();
   };
 
   const selectLevel = (index: number) => {
