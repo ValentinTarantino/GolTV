@@ -482,7 +482,7 @@ const PARAGUAY_TEAMS = [
   "nacional (p)", "nacional de paraguay", "sportivo luqueño", "luqueno",
   "sportivo ameliano", "tacuary", "general caballero", "sportivo trinidense",
   "2 de mayo", "sol de américa", "sol de america", "sportivo san lorenzo",
-  "deportivo recoleta", "rubio ñu", "rubio nu", "carapegua", "tembetary",
+  "deportivo recoleta", "recoleta", "rubio ñu", "rubio nu", "carapegua", "tembetary",
   "12 de octubre", "resistencia", "san lorenzo"
 ];
 

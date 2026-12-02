@@ -489,6 +489,9 @@ describe("matchPlLeague", () => {
     expect(matchPlLeague("Primera Nacional", "Deportes Copiapó", "Deportes Antofagasta")?.id).toBe(265);
     // The Paraguayan side of the same club name stays in Paraguay.
     expect(matchPlLeague("Primera Nacional", "Recoleta", "Guaraní")?.id).toBe(255);
+    // Bare "Recoleta" is the Paraguayan club even when the opponent is not a
+    // known Paraguayan side (e.g. second-division fixtures).
+    expect(matchPlLeague("Primera Nacional", "Recoleta", "Fernando de la Mora")?.id).toBe(255);
     // Argentine second-tier fixtures keep their league.
     expect(matchPlLeague("Primera Nacional", "Almirante Brown", "San Telmo")?.id).toBe(129);
     expect(matchPlLeague("Primera B Metropolitana", "Deportivo Morón", "Talleres (RE)")?.id).toBe(129);
