@@ -160,6 +160,7 @@ export async function heartbeatViewer(
   if (!collection) {
     memoryViewers.set(memoryKey(matchId, viewerId), now);
     if (meta) rememberMeta(matchId, viewerId, meta, now);
+    invalidateViewerCount(matchId);
     return memoryCount(matchId);
   }
 
@@ -172,6 +173,7 @@ export async function heartbeatViewer(
       },
       { upsert: true }
     );
+    invalidateViewerCount(matchId);
     return await collection.countDocuments({
       matchId,
       lastSeen: { $gte: now - ACTIVE_WINDOW_MS },
@@ -180,6 +182,7 @@ export async function heartbeatViewer(
     // fall through to the in-memory fallback
     memoryViewers.set(memoryKey(matchId, viewerId), now);
     if (meta) rememberMeta(matchId, viewerId, meta, now);
+    invalidateViewerCount(matchId);
     return memoryCount(matchId);
   }
 }
@@ -248,8 +251,35 @@ export async function touchViewer(
   }
 }
 
+// Count reads are cached briefly: every viewer badge polls every 15-30s and
+// each poll used to be a live countDocuments. Atlas latency spikes then
+// surfaced as zeroed/stuck badges; a few seconds of shared count is
+// imperceptible and collapses the read load ~100x. Writes invalidate their
+// scope so joins/leaves still show up on the next poll.
+const COUNT_CACHE_TTL_MS = 8_000;
+const COUNT_CACHE_MAX = 1_000;
+const viewerCountCache = new Map<string, { count: number; expiresAt: number }>();
+const countCacheEnabled = !process.env.JEST_WORKER_ID;
+
+function invalidateViewerCount(matchId: string): void {
+  viewerCountCache.delete(matchId);
+}
+
 /** Active viewers for a match without registering the caller. */
 export async function getViewerCount(matchId: string): Promise<number> {
+  if (countCacheEnabled) {
+    const hit = viewerCountCache.get(matchId);
+    if (hit && Date.now() < hit.expiresAt) return hit.count;
+  }
+  const count = await computeViewerCount(matchId);
+  if (countCacheEnabled) {
+    if (viewerCountCache.size > COUNT_CACHE_MAX) viewerCountCache.clear();
+    viewerCountCache.set(matchId, { count, expiresAt: Date.now() + COUNT_CACHE_TTL_MS });
+  }
+  return count;
+}
+
+async function computeViewerCount(matchId: string): Promise<number> {
   const now = Date.now();
   const collection = await getViewersCollection();
 
@@ -279,11 +309,13 @@ export async function removeViewer(matchId: string, viewerId: string): Promise<n
 
   if (!collection) {
     memoryViewers.delete(memoryKey(matchId, viewerId));
+    invalidateViewerCount(matchId);
     return memoryCount(matchId);
   }
 
   try {
     await collection.deleteOne({ matchId, viewerId });
+    invalidateViewerCount(matchId);
     return await collection.countDocuments({
       matchId,
       lastSeen: { $gte: now - ACTIVE_WINDOW_MS },
@@ -291,6 +323,7 @@ export async function removeViewer(matchId: string, viewerId: string): Promise<n
   } catch {
     // fall through to the in-memory fallback
     memoryViewers.delete(memoryKey(matchId, viewerId));
+    invalidateViewerCount(matchId);
     return memoryCount(matchId);
   }
 }
