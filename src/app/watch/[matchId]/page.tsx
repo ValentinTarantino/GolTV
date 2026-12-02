@@ -135,7 +135,7 @@ function WatchPageInner({
 
   return (
     <div className="mx-auto max-w-7xl px-3 sm:px-4 md:px-6 py-4 sm:py-6" id="watch-page">
-      <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-4 lg:w-[26rem] lg:flex-nowrap">
+      <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-4">
         <Link
           href="/"
           className="inline-flex shrink-0 items-center gap-1.5 border-2 border-white bg-bg-card px-2.5 py-1 text-[10px] font-black uppercase text-white shadow-btn transition-all hover:-translate-y-0.5 hover:border-black hover:bg-accent-primary hover:text-black sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs"
@@ -144,29 +144,9 @@ function WatchPageInner({
           <ArrowLeft size={12} strokeWidth={3} />
           {t.watch.backMatches}
         </Link>
-        <div className="flex flex-1 gap-2">
-          <button
-            type="button"
-            onClick={() => void theaterRef.current?.toggleVideoOnly()}
-            className="inline-flex flex-1 items-center justify-center border-2 border-black bg-white px-2.5 py-0.5 text-[10px] font-black uppercase text-black shadow-btn transition-all hover:-translate-y-0.5 hover:bg-accent-primary sm:px-3.5 sm:py-1 sm:text-xs"
-            id="watch-video-only-btn"
-          >
-            <span className="sm:hidden">{t.watch.fullscreenVideoShort}</span>
-            <span className="hidden sm:inline">{t.watch.fullscreenVideo}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void theaterRef.current?.toggleFullscreen()}
-            className="inline-flex flex-1 items-center justify-center border-2 border-black bg-accent-primary px-2.5 py-0.5 text-[10px] font-black uppercase text-black shadow-btn transition-all hover:-translate-y-0.5 hover:bg-white sm:px-3.5 sm:py-1 sm:text-xs"
-            id="watch-fullscreen-btn"
-          >
-            <span className="sm:hidden">{t.watch.fullscreenShort}</span>
-            <span className="hidden sm:inline">{t.watch.fullscreenWithChat}</span>
-          </button>
-        </div>
       </div>
 
-      <WatchTheater ref={theaterRef} externalFullscreenEntry title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
+      <WatchTheater ref={theaterRef} title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
         toolbarBadge={<><ViewerBadge matchId={matchId} active={live} /><SiteViewerBadge /></>}
         header={
           <div

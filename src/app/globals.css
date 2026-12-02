@@ -225,6 +225,19 @@ body.watch-theater-open > main {
   background: #000;
 }
 
+/* Video-only mode is meant to be a clean fullscreen picture: strip the
+   decorative plate border/shadow every player draws around itself and the
+   theater padding that reads as a black frame. */
+.watch-theater[data-expanded="true"][data-video-only="true"] {
+  padding: 0;
+  gap: 0;
+}
+
+.watch-theater[data-expanded="true"][data-video-only="true"] .watch-theater-content .aspect-video {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
 .watch-theater[data-expanded="true"] .watch-theater-toolbar {
   grid-column: 1 / -1;
   grid-row: 1;

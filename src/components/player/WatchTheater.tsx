@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { Maximize2, Minimize2, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Maximize2, Minimize2, PanelRightClose, PanelRightOpen, PictureInPicture2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 /** Imperative controls so a host page can render its own fullscreen button
@@ -202,12 +202,12 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
   useImperativeHandle(ref, () => ({ toggleFullscreen, toggleVideoOnly }), [toggleFullscreen, toggleVideoOnly]);
 
   return (
-    <div ref={container} className="watch-theater" data-expanded={expanded} data-chat-visible={chatVisible}
+    <div ref={container} className="watch-theater" data-expanded={expanded} data-video-only={videoOnly} data-chat-visible={chatVisible}
       data-chat-input-focused={chatInputFocused} data-fullscreen-enabled={fullscreenEnabled}>
       <div className="watch-theater-body grid gap-4 sm:gap-5">
       <div className="watch-theater-header" data-theater-hide>{header}</div>
-      {(fullscreenEnabled || expanded) && (expanded || !externalFullscreenEntry) && <div className="watch-theater-toolbar flex flex-wrap items-center justify-end gap-2">
-        {toolbarBadge}
+      {(fullscreenEnabled || expanded) && (expanded ? !videoOnly : !externalFullscreenEntry) && <div className="watch-theater-toolbar flex flex-wrap items-center justify-end gap-2">
+        {expanded && toolbarBadge}
         <p className="watch-theater-title hidden min-w-0 flex-1 truncate text-sm font-bold text-white">{title}</p>
         {expanded && !videoOnly && (
           <button
@@ -219,6 +219,17 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
           >
             {chatVisible ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
             {chatVisible ? t.watch.hideChat : t.watch.showChat}
+          </button>
+        )}
+        {!videoOnly && (
+          <button
+            type="button"
+            onClick={() => void toggleVideoOnly()}
+            className={`${buttonStyle} border-white bg-black text-white hover:border-accent-primary hover:text-accent-primary`}
+          >
+            <PictureInPicture2 size={16} />
+            <span className="sm:hidden">{t.watch.fullscreenVideoShort}</span>
+            <span className="hidden sm:inline">{t.watch.fullscreenVideo}</span>
           </button>
         )}
         {(expanded || !externalFullscreenEntry) && (
