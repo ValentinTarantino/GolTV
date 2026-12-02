@@ -52,6 +52,7 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
         setExpanded(true);
       } else if (ownsFullscreen.current && (!current || !element?.contains(current))) {
         ownsFullscreen.current = false;
+        setVideoOnly(false);
         setExpanded(false);
       }
     };
@@ -269,6 +270,17 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
         </aside>
         <div className="watch-theater-content min-w-0">{children}</div>
       </div>
+      {expanded && videoOnly && (
+        <button
+          type="button"
+          onClick={() => void exitTheater()}
+          aria-label={t.watch.exitFullscreenChat}
+          title={t.watch.exitFullscreenChat}
+          className="absolute bottom-3 right-3 z-50 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/80 hover:text-accent-primary"
+        >
+          <Minimize2 size={16} />
+        </button>
+      )}
     </div>
   );
 }
