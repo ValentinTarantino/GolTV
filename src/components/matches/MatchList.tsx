@@ -233,7 +233,7 @@ export default function MatchList({ matches, isAdmin = false, onReorder }: Match
                   aria-hidden
                 />
               )}
-              <div className={`relative isolate h-10 w-10 flex-shrink-0 border-2 border-black shadow-brutal-sm sm:h-12 sm:w-12 ${group.leagueId === 9901 || group.leagueId === 268 || group.leagueId === 57 || group.leagueId === 1034 ? "bg-black" : "bg-white"}`}>
+              <div className={`relative isolate h-10 w-10 flex-shrink-0 border-2 border-black shadow-brutal-sm sm:h-12 sm:w-12 ${group.leagueId === 9901 || group.leagueId === 268 || group.leagueId === 57 || group.leagueId === 1034 || group.leagueId === 130 ? "bg-black" : "bg-white"}`}>
               {group.leagueLogo ? (
                 <div className="absolute inset-1">
                   <RetryImage
