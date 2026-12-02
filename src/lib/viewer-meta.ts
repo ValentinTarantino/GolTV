@@ -8,6 +8,10 @@
 export interface ViewerMeta {
   ip?: string;
   country?: string;
+  /** City/region from Cloudflare's visitor-location headers (managed
+   * transform). More accurate than third-party IP geo DBs and free. */
+  city?: string;
+  region?: string;
   device?: "mobile" | "tablet" | "desktop";
   browser?: string;
   os?: string;
@@ -36,6 +40,14 @@ function country(request: Request): string | undefined {
   const cc = header(request, "cf-ipcountry");
   if (!cc || cc.length !== 2 || CF_UNKNOWN_COUNTRIES.has(cc)) return undefined;
   return cc.toUpperCase();
+}
+
+function city(request: Request): string | undefined {
+  return header(request, "cf-ipcity") ?? undefined;
+}
+
+function region(request: Request): string | undefined {
+  return header(request, "cf-ipregion") ?? undefined;
 }
 
 function lang(request: Request): string | undefined {
@@ -88,6 +100,8 @@ export function extractViewerMeta(request: Request): ViewerMeta {
   const meta: ViewerMeta = {
     ip: clientIp(request),
     country: country(request),
+    city: city(request),
+    region: region(request),
     lang: lang(request),
     referrer: referrer(request),
     ...(ua ? parseUA(ua) : {}),

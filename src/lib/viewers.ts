@@ -30,6 +30,8 @@ export interface ActiveViewer {
   firstSeen: number | null;
   ip: string | null;
   country: string | null;
+  city: string | null;
+  region: string | null;
   device: string | null;
   browser: string | null;
   os: string | null;
@@ -46,6 +48,8 @@ function toActiveViewer(d: ViewerDoc): ActiveViewer {
     firstSeen: d.firstSeen ?? null,
     ip: d.ip ?? null,
     country: d.country ?? null,
+    city: d.city ?? null,
+    region: d.region ?? null,
     device: d.device ?? null,
     browser: d.browser ?? null,
     os: d.os ?? null,
@@ -76,6 +80,8 @@ export async function listActiveViewers(): Promise<ActiveViewer[]> {
         firstSeen: 1,
         ip: 1,
         country: 1,
+        city: 1,
+        region: 1,
         device: 1,
         browser: 1,
         os: 1,

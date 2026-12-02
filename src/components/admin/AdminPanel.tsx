@@ -11,6 +11,8 @@ interface LiveViewer {
   firstSeen?: number | null;
   ip?: string | null;
   country?: string | null;
+  city?: string | null;
+  region?: string | null;
   device?: string | null;
   browser?: string | null;
   os?: string | null;
@@ -178,7 +180,7 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
       g.lastSeen = Math.max(g.lastSeen, v.lastSeen);
       // Meta fields are identical across a viewer's docs; keep whichever doc
       // actually carried them (some docs predate the meta fields).
-      for (const k of ["ip", "country", "device", "browser", "os", "lang", "referrer"] as const) {
+      for (const k of ["ip", "country", "city", "region", "device", "browser", "os", "lang", "referrer"] as const) {
         if (!g.meta[k] && v[k]) g.meta[k] = v[k];
       }
       if (!g.meta.firstSeen && v.firstSeen) g.meta.firstSeen = v.firstSeen;
@@ -211,6 +213,8 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
   const viewerMetaChips = (m: LiveViewer): string[] => {
     const chips: string[] = [];
     if (m.country) chips.push(m.country);
+    const place = [m.city, m.region].filter(Boolean).join(", ");
+    if (place) chips.push(place);
     if (m.device) chips.push(m.device);
     const bo = [m.browser, m.os].filter(Boolean).join(" · ");
     if (bo) chips.push(bo);
@@ -460,6 +464,10 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
                           <span className="text-gray-300">{g.meta.lang ?? "—"}</span>
                           <span className="text-gray-500">País (CF)</span>
                           <span className="text-gray-300">{g.meta.country ?? "—"}</span>
+                          <span className="text-gray-500">Ciudad (CF)</span>
+                          <span className="text-gray-300">
+                            {[g.meta.city, g.meta.region].filter(Boolean).join(", ") || "—"}
+                          </span>
                           <span className="text-gray-500">Vino de</span>
                           <span className="text-gray-300 font-mono break-all">{g.meta.referrer ?? "—"}</span>
                           <span className="text-gray-500">Primera vez</span>

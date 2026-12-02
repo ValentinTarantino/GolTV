@@ -25,6 +25,8 @@ export interface ViewerDoc {
   /** Admin-panel metadata captured from request headers. */
   ip?: string;
   country?: string;
+  city?: string;
+  region?: string;
   device?: string;
   browser?: string;
   os?: string;
