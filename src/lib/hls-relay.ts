@@ -5,7 +5,7 @@ import {
 } from "@/lib/embed-resolver";
 import { isAllowedStreamUrl, rewriteHlsPlaylist, rewritePlaylistToAbsolute } from "@/lib/hls-proxy";
 import { getCache, setCache } from "@/lib/cache";
-import { getSharedPlaylist, setSharedPlaylist } from "@/lib/playlist-cache";
+import { getSharedPlaylist, getStaleSharedPlaylist, setSharedPlaylist } from "@/lib/playlist-cache";
 import {
   resolveDeferredSegmentUrls,
   settleSegmentPopulates,
@@ -17,6 +17,12 @@ import { isBlockedNetworkTarget } from "@/lib/url-guard";
 // for ~90s (two mirror candidates) and 504'd unrelated routes; 15s still
 // covers slow-but-alive providers while freeing the server ~3x faster.
 export const UPSTREAM_TIMEOUT_MS = 15_000;
+
+// How old a cached playlist may be before we refuse to serve it as a
+// fallback. Live playlists slide forward every few seconds, so 15s still
+// references segments that exist in R2/edge; beyond that the window may
+// have dropped them and the player would 404 on dead segment URLs.
+const PLAYLIST_STALE_MAX_AGE_MS = 15_000;
 
 const PASSTHROUGH_HEADERS = [
   "content-type",
@@ -155,6 +161,23 @@ export async function relayUpstream(
 
   try {
     const upstreamRes = await fetchWithMirrorFallback(upstream, range);
+
+    // Providers rate-limit playlist polls hard during peak (HTTP 429) and
+    // sometimes 5xx under load. Passing that status through puts every
+    // viewer's player into an error loop that generates even more requests.
+    // Instead, serve the last good playlist body (up to 15s old): the video
+    // simply runs a few seconds behind until the provider recovers.
+    if (
+      maybePlaylist &&
+      !range &&
+      (upstreamRes.status === 429 || upstreamRes.status >= 500)
+    ) {
+      const stale = getStaleSharedPlaylist(upstream.href, PLAYLIST_STALE_MAX_AGE_MS);
+      if (stale !== null) {
+        await settleSegmentPopulates();
+        return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
+      }
+    }
 
     const contentType = upstreamRes.headers.get("content-type") ?? "";
     const isPlaylist =

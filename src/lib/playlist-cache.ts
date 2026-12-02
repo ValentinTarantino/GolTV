@@ -14,12 +14,27 @@
 const PLAYLIST_CACHE_TTL_MS = 2_000;
 const MAX_ENTRIES = 500;
 
-const playlistCache = new Map<string, { body: string; expiresAt: number }>();
+const playlistCache = new Map<string, { body: string; storedAt: number; expiresAt: number }>();
 
 export function getSharedPlaylist(key: string): string | null {
   const hit = playlistCache.get(key);
   if (!hit) return null;
   if (hit.expiresAt <= Date.now()) {
+    playlistCache.delete(key);
+    return null;
+  }
+  return hit.body;
+}
+
+/**
+ * Last-good body regardless of the fresh TTL, up to `maxAgeMs` old. Used as
+ * a fallback when the upstream rate-limits or 5xx's a playlist fetch: the
+ * viewer keeps playing a few seconds behind instead of error-looping.
+ */
+export function getStaleSharedPlaylist(key: string, maxAgeMs: number): string | null {
+  const hit = playlistCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.storedAt > maxAgeMs) {
     playlistCache.delete(key);
     return null;
   }
@@ -42,5 +57,6 @@ export function setSharedPlaylist(key: string, body: string): void {
     }
     if (playlistCache.size >= MAX_ENTRIES) playlistCache.clear();
   }
-  playlistCache.set(key, { body, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
+  const now = Date.now();
+  playlistCache.set(key, { body, storedAt: now, expiresAt: now + PLAYLIST_CACHE_TTL_MS });
 }

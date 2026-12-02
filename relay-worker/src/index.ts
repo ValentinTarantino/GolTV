@@ -324,7 +324,7 @@ async function handleLpfSeg(request: Request, env: Env, url: URL): Promise<Respo
   const bucket = env.SEGMENTS_BUCKET;
 
   // Populate-on-miss: try R2 first, populate if missing (no Range requests)
-  if (bucket && !range) {
+  if (bucket && request.method === "GET" && !range) {
     const tokenForKey = rawToken ?? upstream.toString();
     const key = r2SegmentKey(segKind, tokenForKey);
     const fromR2 = await r2ServeSegment(bucket, key);
@@ -346,6 +346,16 @@ async function handleLpfSeg(request: Request, env: Env, url: URL): Promise<Respo
         });
       }
 
+      // Tee the upstream body: one branch streams into R2, the other goes
+      // straight to the viewer — the segment is never buffered in memory.
+      if (upstreamRes.body) {
+        const [forR2, forClient] = upstreamRes.body.tee();
+        await r2PutSegment(env, segKind, tokenForKey, forR2, contentType || "video/mp2t");
+        return new Response(forClient, {
+          status: 200,
+          headers: { ...SEGMENT_HEADERS, "Content-Type": contentType || "video/mp2t" },
+        });
+      }
       const body = await upstreamRes.arrayBuffer();
       await r2PutSegment(env, segKind, tokenForKey, body, contentType || "video/mp2t");
       return new Response(body, {
@@ -575,9 +585,36 @@ async function handleCanalSeg(request: Request, env: Env, url: URL): Promise<Res
       });
     }
 
-    const body = Buffer.from(await upstreamRes.arrayBuffer());
     const isInit = upstream.pathname.toLowerCase().includes("-init.");
-    const finalBody = isInit && !sealed.encrypted ? neutralizeDrmBoxes(body) : body;
+    const needsDrmRewrite = isInit && !sealed.encrypted;
+
+    // Everything except unencrypted init segments streams straight through —
+    // tee into R2 on a miss instead of buffering the whole segment.
+    if (!needsDrmRewrite) {
+      if (r2Key && env.SEGMENTS_BUCKET && upstreamRes.body) {
+        const [forR2, forClient] = upstreamRes.body.tee();
+        await r2PutSegment(
+          env,
+          "canal-dash",
+          upstream.href,
+          forR2,
+          contentType || "application/octet-stream"
+        ).catch(() => {});
+        return new Response(forClient, {
+          status: upstreamRes.status,
+          statusText: upstreamRes.statusText,
+          headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+        });
+      }
+      return new Response(upstreamRes.body, {
+        status: upstreamRes.status,
+        statusText: upstreamRes.statusText,
+        headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+      });
+    }
+
+    const body = Buffer.from(await upstreamRes.arrayBuffer());
+    const finalBody = neutralizeDrmBoxes(body);
 
     // Populate-on-miss: the first viewer of this segment seeds R2 so the
     // rest of the audience is served from the bucket/edge. A failed put
@@ -612,6 +649,7 @@ async function handleCanalSeg(request: Request, env: Env, url: URL): Promise<Res
 interface R2ObjectLike {
   size?: number;
   arrayBuffer?(): Promise<ArrayBuffer>;
+  body?: ReadableStream | null;
   httpMetadata?: { contentType?: string };
 }
 
@@ -620,7 +658,7 @@ interface R2BucketLike {
   get(key: string): Promise<R2ObjectLike | null>;
   put(
     key: string,
-    value: ArrayBuffer | Uint8Array,
+    value: ArrayBuffer | Uint8Array | ReadableStream,
     options?: { httpMetadata?: { contentType?: string; cacheControl?: string } }
   ): Promise<unknown>;
 }
@@ -634,7 +672,7 @@ async function r2PutSegment(
   env: Env,
   kind: string,
   token: string,
-  body: ArrayBuffer | Uint8Array,
+  body: ArrayBuffer | Uint8Array | ReadableStream,
   contentType: string
 ): Promise<string> {
   const bucket = env.SEGMENTS_BUCKET;
@@ -665,17 +703,24 @@ function canalDashR2Key(upstream: URL): string {
   return r2SegmentKey("canal-dash", upstream.href);
 }
 
-/** Serves a stored segment body, or null when the object is absent. */
+/** Serves a stored segment body, or null when the object is absent.
+ *  Streams the R2 body instead of buffering it — a 4MB segment no longer
+ *  gets copied through worker memory on every viewer request. */
 async function r2ServeSegment(
   bucket: R2BucketLike,
   key: string
 ): Promise<Response | null> {
   const obj = await bucket.get(key).catch(() => null);
-  if (!obj || !obj.arrayBuffer) return null;
-  const body = await obj.arrayBuffer();
+  if (!obj) return null;
   const headers = new Headers(SEGMENT_HEADERS);
   headers.set("Content-Type", obj.httpMetadata?.contentType || "application/octet-stream");
-  headers.set("Content-Length", String(obj.size ?? body.byteLength));
+  if (obj.size != null) headers.set("Content-Length", String(obj.size));
+  if (obj.body) {
+    return new Response(obj.body, { status: 200, headers });
+  }
+  if (!obj.arrayBuffer) return null;
+  const body = await obj.arrayBuffer();
+  if (obj.size == null) headers.set("Content-Length", String(body.byteLength));
   return new Response(body, { status: 200, headers });
 }
 
@@ -984,16 +1029,19 @@ async function handleMediaR2(request: Request, env: Env, url: URL): Promise<Resp
   const key = `v1/${kind}/${hex}`;
 
   const obj = await bucket.get(key).catch(() => null);
-  if (!obj || !obj.arrayBuffer) {
-    return new Response("Not found", { status: 404 });
-  }
+  if (!obj) return new Response("Not found", { status: 404 });
 
-  const body = await obj.arrayBuffer();
   const headers = new Headers(SEGMENT_HEADERS);
   headers.set("Content-Type", obj.httpMetadata?.contentType || "application/octet-stream");
-  headers.set("Content-Length", String(obj.size ?? body.byteLength));
   headers.set("Access-Control-Allow-Origin", "*");
+  if (obj.size != null) headers.set("Content-Length", String(obj.size));
 
+  if (obj.body) {
+    return new Response(obj.body, { status: 200, headers });
+  }
+  if (!obj.arrayBuffer) return new Response("Not found", { status: 404 });
+  const body = await obj.arrayBuffer();
+  if (obj.size == null) headers.set("Content-Length", String(body.byteLength));
   return new Response(body, { status: 200, headers });
 }
 
