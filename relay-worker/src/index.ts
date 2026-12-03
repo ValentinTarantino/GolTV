@@ -56,6 +56,15 @@ type GcmDecipher = ReturnType<typeof createDecipheriv> & {
   setAAD(buffer: Buffer): void;
 };
 
+/**
+ * Structural stand-in for the Workers ExecutionContext: keeps the R2 put
+ * alive after the response without depending on @cloudflare/workers-types,
+ * which the app's own tsc run (Northflank build) does not provide.
+ */
+interface WorkerCtx {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 function httpsUrl(value: string, base?: string): URL | null {
   try {
     const url = new URL(value, base);
@@ -275,7 +284,7 @@ async function fetchWithMirrorFallback(
   throw lastError ?? new Error("all upstream candidates failed");
 }
 
-async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: WorkerCtx): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
@@ -515,7 +524,7 @@ async function canalFetchUpstream(url: URL, headers: Record<string, string>): Pr
   throw lastError instanceof Error ? lastError : new Error("upstream unavailable");
 }
 
-async function handleCanalSeg(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+async function handleCanalSeg(request: Request, env: Env, url: URL, ctx?: WorkerCtx): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
@@ -1060,7 +1069,7 @@ async function handleMediaR2(request: Request, env: Env, url: URL): Promise<Resp
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: WorkerCtx): Promise<Response> {
     const t0 = performance.now();
     const url = new URL(request.url);
 
