@@ -249,24 +249,27 @@ function playlistsFromLs(ls: unknown): string[] {
   return out;
 }
 
-/** Resolution the playlist announces, so the option can be labelled honestly. */
-async function playlistQuality(playlistUrl: string): Promise<string | undefined> {
+/** Resolution the playlist announces plus whether the upstream answered. */
+async function playlistProbe(
+  playlistUrl: string
+): Promise<{ quality?: string; dead: boolean }> {
   try {
     const res = await fetch(playlistUrl, {
       headers: { Accept: "*/*", "User-Agent": BROWSER_HEADERS["User-Agent"] },
       signal: AbortSignal.timeout(4000),
       cache: "no-store",
     });
-    if (!res.ok) return undefined;
+    // An HTTP error means the node is dead right now; a network failure is
+    // inconclusive, so only real statuses mark the source as dead.
+    if (!res.ok) return { dead: true };
     const text = await res.text();
     const heights = [...text.matchAll(/RESOLUTION=\d+x(\d+)/gi)]
       .map((match) => Number(match[1]))
       .filter((height) => Number.isFinite(height) && height > 0);
-    if (!heights.length) return undefined;
-    if (heights.length > 1) return "Auto";
-    return `${heights[0]}p`;
+    if (!heights.length) return { dead: false };
+    return { quality: heights.length > 1 ? "Auto" : `${heights[0]}p`, dead: false };
   } catch {
-    return undefined;
+    return { dead: false };
   }
 }
 
@@ -281,9 +284,18 @@ async function sportplusPlaylist(
   competitionId: string,
   matchIdValue: string
 ): Promise<{ primary: string | null; sources: Array<{ src: string; quality?: string }> }> {
-  /** Adds the resolution each option announces; a link that fails is kept. */
-  const withQuality = async (urls: string[]) =>
-    Promise.all(urls.map(async (src) => ({ src, quality: await playlistQuality(src) })));
+  /** Adds the resolution each option announces and sinks dead nodes last:
+   *  these CDNs drop individual servers mid-match, and channels[0] is what
+   *  the player auto-selects — a dead source must never land there. */
+  const withQuality = async (urls: string[]) => {
+    const probed = await Promise.all(
+      urls.map(async (src) => ({ src, ...(await playlistProbe(src)) }))
+    );
+    return probed
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => Number(a.item.dead) - Number(b.item.dead) || a.index - b.index)
+      .map(({ item }) => ({ src: item.src, quality: item.quality }));
+  };
 
   const playlistsOf = (text: string | null): { primary: string | null; sources: string[] } => {
     if (!text) return { primary: null, sources: [] };

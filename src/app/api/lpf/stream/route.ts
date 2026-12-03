@@ -110,7 +110,8 @@ async function fetchViaHomeRelay(
  */
 async function fetchViaWorkerSeg(
   token: string,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
 ): Promise<Response | null> {
   const populateUrl = (process.env.SEG_POPULATE_URL ?? "").trim();
   if (!populateUrl) return null;
@@ -119,7 +120,7 @@ async function fetchViaWorkerSeg(
     const res = await fetch(`${origin}/api/hls/seg?t=${encodeURIComponent(token)}`, {
       headers,
       redirect: "follow",
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
     return res.ok ? res : null;
@@ -177,25 +178,34 @@ export async function GET(request: Request): Promise<Response> {
       upstreamRes = await fetchViaWorkerSeg(token, headers);
       if (upstreamRes) viaFallback = true;
     } else {
-      // Playlist or worker disabled: direct fetch with fallback chain
-      try {
-        upstreamRes = await fetch(upstream, {
-          headers,
-          redirect: "follow",
-          signal: AbortSignal.timeout(maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS),
-          cache: "no-store",
-        });
-      } catch {
-        upstreamRes = null;
-      }
+      // Playlist or worker disabled: direct fetch with fallback chain.
+      // These CDN nodes flap (intermittent 404/504 between healthy 200s), so
+      // a single failed attempt must not kill the poll — retry the whole
+      // chain a few times before declaring the stream unavailable.
+      const attempts = maybePlaylist ? 3 : 1;
+      for (let attempt = 0; attempt < attempts && !upstreamRes?.ok; attempt++) {
+        if (attempt > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+        try {
+          upstreamRes = await fetch(upstream, {
+            headers,
+            redirect: "follow",
+            signal: AbortSignal.timeout(maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS),
+            cache: "no-store",
+          });
+        } catch {
+          upstreamRes = null;
+        }
 
-      if (!upstreamRes?.ok) {
-        const fallback =
-          (await fetchViaHomeRelay(upstream, headers, maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS)) ??
-          (await fetchViaWorkerSeg(token, headers));
-        if (fallback) {
-          upstreamRes = fallback;
-          viaFallback = true;
+        if (!upstreamRes?.ok) {
+          const fallback =
+            (await fetchViaHomeRelay(upstream, headers, maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS)) ??
+            (await fetchViaWorkerSeg(token, headers, maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS));
+          if (fallback) {
+            upstreamRes = fallback;
+            viaFallback = true;
+          }
         }
       }
     }
