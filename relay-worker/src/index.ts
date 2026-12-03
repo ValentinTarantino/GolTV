@@ -316,7 +316,7 @@ async function handleLpfSeg(request: Request, env: Env, url: URL): Promise<Respo
     if (isBlockedNetworkTarget(upstream)) {
       return new Response(`Blocked segment host: ${upstream.hostname}`, { status: 403 });
     }
-  } else if (!isAllowedStreamUrl(upstream, env)) {
+  } else if (!isAllowedStreamUrl(upstream, env) && !isLpfStreamHostAllowed(upstream, env)) {
     return new Response("Stream host not allowed", { status: 403 });
   }
 
