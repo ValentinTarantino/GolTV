@@ -1047,22 +1047,37 @@ async function handleMediaR2(request: Request, env: Env, url: URL): Promise<Resp
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const t0 = performance.now();
     const url = new URL(request.url);
 
+    let res: Response;
     // media.goltv.stream serves R2 objects with CORS
     if (url.hostname === "media.goltv.stream") {
-      return handleMediaR2(request, env, url);
+      res = await handleMediaR2(request, env, url);
+    } else if (url.pathname === "/api/hls/seg" || url.pathname.startsWith("/api/hls/seg/")) {
+      res = await handleLpfSeg(request, env, url);
+    } else if (url.pathname === "/api/canales/seg" || url.pathname.startsWith("/api/canales/seg/")) {
+      res = await handleCanalSeg(request, env, url);
+    } else if (url.pathname === "/api/populate" || url.pathname.startsWith("/api/populate/")) {
+      res = await handlePopulate(request, env, url);
+    } else {
+      res = new Response("Not found", { status: 404 });
     }
 
-    if (url.pathname === "/api/hls/seg" || url.pathname.startsWith("/api/hls/seg/")) {
-      return handleLpfSeg(request, env, url);
+    // Slow-request log: wall time up to response creation approximates the
+    // CPU cost (streaming bodies are not counted — they flush after return).
+    // Only requests over 25ms are logged so Workers Logs stays readable.
+    const ms = performance.now() - t0;
+    if (ms > 25) {
+      console.log(
+        JSON.stringify({
+          route: url.pathname,
+          method: request.method,
+          status: res.status,
+          ms: Math.round(ms * 10) / 10,
+        })
+      );
     }
-    if (url.pathname === "/api/canales/seg" || url.pathname.startsWith("/api/canales/seg/")) {
-      return handleCanalSeg(request, env, url);
-    }
-    if (url.pathname === "/api/populate" || url.pathname.startsWith("/api/populate/")) {
-      return handlePopulate(request, env, url);
-    }
-    return new Response("Not found", { status: 404 });
+    return res;
   },
 };

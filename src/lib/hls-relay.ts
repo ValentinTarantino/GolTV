@@ -19,10 +19,15 @@ import { isBlockedNetworkTarget } from "@/lib/url-guard";
 export const UPSTREAM_TIMEOUT_MS = 15_000;
 
 // How old a cached playlist may be before we refuse to serve it as a
-// fallback. Live playlists slide forward every few seconds, so 15s still
-// references segments that exist in R2/edge; beyond that the window may
-// have dropped them and the player would 404 on dead segment URLs.
-const PLAYLIST_STALE_MAX_AGE_MS = 15_000;
+// fallback. Providers rate-limit in bursts that last minutes, not seconds —
+// 60s covers those windows. Segments referenced by a stale playlist resolve
+// through R2/edge (populated on first fetch, kept 24h), so even minutes-old
+// segment URLs still play.
+const PLAYLIST_STALE_MAX_AGE_MS = 60_000;
+// Fresh window for playlist bodies: 4s instead of the shared 2s default
+// halves the upstream playlist fetches that trigger provider rate limits.
+// Live playlists reload every ~2-4s anyway, so viewers cannot tell.
+const PLAYLIST_FRESH_TTL_MS = 4_000;
 
 const PASSTHROUGH_HEADERS = [
   "content-type",
@@ -199,7 +204,7 @@ export async function relayUpstream(
       // populate failed resolve to the worker relay instead of an R2 404.
       await settleSegmentPopulates();
       const resolved = resolveDeferredSegmentUrls(rewritten, deferred);
-      if (!range) setSharedPlaylist(upstream.href, resolved);
+      if (!range) setSharedPlaylist(upstream.href, resolved, PLAYLIST_FRESH_TTL_MS);
       return new Response(resolved, {
         status: upstreamRes.status,
         headers: PLAYLIST_HEADERS,
@@ -221,6 +226,13 @@ export async function relayUpstream(
     });
   } catch (error) {
     console.warn("[hls-proxy] upstream failed:", error);
+    if (maybePlaylist && !range) {
+      const stale = getStaleSharedPlaylist(upstream.href, PLAYLIST_STALE_MAX_AGE_MS);
+      if (stale !== null) {
+        await settleSegmentPopulates();
+        return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
+      }
+    }
     return new Response("Upstream stream unavailable", { status: 502 });
   }
 }
@@ -332,8 +344,25 @@ export async function relayEmbedPage(rawPage: string): Promise<Response> {
     return new Response("Player page not allowed", { status: 403 });
   }
 
+  // Embed pages repeat the same upstream playlist fetch per viewer — share
+  // it through the same playlist cache as direct .m3u8 URLs.
+  const cacheKey = `embed:${page.href}`;
+  const cached = getSharedPlaylist(cacheKey);
+  if (cached !== null) {
+    await settleSegmentPopulates();
+    return new Response(cached, { status: 200, headers: PLAYLIST_HEADERS });
+  }
+
   const playlist = await resolveEmbedPlaylist(page);
   if (!playlist) return new Response("Embed signal unavailable", { status: 503 });
+
+  const serveStale = async (status: number): Promise<Response | null> => {
+    if (status !== 429 && status < 500) return null;
+    const stale = getStaleSharedPlaylist(cacheKey, PLAYLIST_STALE_MAX_AGE_MS);
+    if (stale === null) return null;
+    await settleSegmentPopulates();
+    return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
+  };
 
   try {
     const upstreamRes = await fetch(playlist, {
@@ -343,6 +372,8 @@ export async function relayEmbedPage(rawPage: string): Promise<Response> {
       cache: "no-store",
     });
     if (!upstreamRes.ok) {
+      const stale = await serveStale(upstreamRes.status);
+      if (stale) return stale;
       return new Response("Embed playlist unavailable", {
         status: upstreamRes.status === 404 ? 503 : upstreamRes.status,
       });
@@ -355,7 +386,9 @@ export async function relayEmbedPage(rawPage: string): Promise<Response> {
     const firstSegment = firstSegmentUrl(body, finalUrl);
     const directOk = firstSegment ? await segmentHostAllowsCors(firstSegment) : false;
     if (directOk) {
-      return new Response(rewritePlaylistToAbsolute(body, finalUrl), {
+      const out = rewritePlaylistToAbsolute(body, finalUrl);
+      setSharedPlaylist(cacheKey, out, PLAYLIST_FRESH_TTL_MS);
+      return new Response(out, {
         status: 200,
         headers: PLAYLIST_HEADERS,
       });
@@ -365,12 +398,16 @@ export async function relayEmbedPage(rawPage: string): Promise<Response> {
     const deferred: DeferredSegmentUrl[] = [];
     const rewritten = rewriteHlsPlaylist(body, finalUrl, deferred, "embed");
     await settleSegmentPopulates();
-    return new Response(resolveDeferredSegmentUrls(rewritten, deferred), {
+    const resolved = resolveDeferredSegmentUrls(rewritten, deferred);
+    setSharedPlaylist(cacheKey, resolved, PLAYLIST_FRESH_TTL_MS);
+    return new Response(resolved, {
       status: 200,
       headers: PLAYLIST_HEADERS,
     });
   } catch (error) {
     console.warn("[hls-proxy] embed playlist failed:", error);
+    const stale = await serveStale(502);
+    if (stale) return stale;
     return new Response("Embed playlist unavailable", { status: 502 });
   }
 }

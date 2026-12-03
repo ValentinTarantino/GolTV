@@ -5,7 +5,7 @@ import {
   settleSegmentPopulates,
   type DeferredSegmentUrl,
 } from "@/lib/r2-segments";
-import { getSharedPlaylist, setSharedPlaylist } from "@/lib/playlist-cache";
+import { getSharedPlaylist, getStaleSharedPlaylist, setSharedPlaylist } from "@/lib/playlist-cache";
 import { isIPBanned } from "@/lib/chat";
 import { touchRequestPresence } from "@/lib/presence";
 import { BANNED_HEADER } from "@/lib/viewer-id";
@@ -22,6 +22,10 @@ export const maxDuration = 60;
  */
 
 const UPSTREAM_TIMEOUT_MS = 30_000;
+// Same stale-playlist fallback as /api/hls: providers rate-limit playlist
+// polls in bursts, so a last-good body (up to 60s) beats an error loop.
+const PLAYLIST_STALE_MAX_AGE_MS = 60_000;
+const PLAYLIST_FRESH_TTL_MS = 4_000;
 
 /**
  * CDN hosts that only answer residential IPs. When the direct fetch fails
@@ -190,9 +194,15 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     if (!upstreamRes?.ok) {
-      return new Response("Stream unavailable", {
-        status: upstreamRes && upstreamRes.status === 404 ? 503 : upstreamRes?.status ?? 502,
-      });
+      const status = upstreamRes && upstreamRes.status === 404 ? 503 : upstreamRes?.status ?? 502;
+      if (maybePlaylist && (status === 429 || status >= 500)) {
+        const stale = getStaleSharedPlaylist(upstream.href, PLAYLIST_STALE_MAX_AGE_MS);
+        if (stale !== null) {
+          await settleSegmentPopulates();
+          return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
+        }
+      }
+      return new Response("Stream unavailable", { status });
     }
 
     const contentType = upstreamRes.headers.get("content-type") ?? "";
@@ -211,7 +221,7 @@ export async function GET(request: Request): Promise<Response> {
       // resolve to this relay, which serves the segment via the worker.
       await settleSegmentPopulates();
       const resolved = resolveDeferredSegmentUrls(rewritten, deferred);
-      if (maybePlaylist && !range) setSharedPlaylist(upstream.href, resolved);
+      if (maybePlaylist && !range) setSharedPlaylist(upstream.href, resolved, PLAYLIST_FRESH_TTL_MS);
       return new Response(resolved, {
         status: 200,
         headers: PLAYLIST_HEADERS,
