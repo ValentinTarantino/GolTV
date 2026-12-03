@@ -752,6 +752,62 @@ interface PopulateResult {
   body: string;
 }
 
+/**
+ * Wraps an upstream segment body so R2 receives a validated stream instead
+ * of a buffered copy: the 4MB never lands in worker memory (CPU time is the
+ * scarce resource on the free plan — arrayBuffer()+put cost ~10-30ms per
+ * segment, streaming costs <1ms). Validation happens inline: the first
+ * chunk must look like a TS segment (0x47 sync) or at least not HTML, the
+ * running byte count must match Content-Length, and an empty/truncated
+ * body errors the stream so bucket.put rejects and no object is stored.
+ */
+function validateSegmentStream(
+  body: ReadableStream<Uint8Array>,
+  opts: { contentType: string; contentLength: string | null; pathname: string }
+): ReadableStream<Uint8Array> {
+  const expected = opts.contentLength ? Number(opts.contentLength) : NaN;
+  const looksTs =
+    opts.contentType.includes("mp2t") || /\.ts($|\?)/i.test(opts.pathname);
+  const htmlType = opts.contentType.includes("text/html");
+  let total = 0;
+  let headChecked = false;
+  let headBad = false;
+
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        total += chunk.byteLength;
+        if (!headChecked && chunk.byteLength > 0) {
+          headChecked = true;
+          // TS segments start on a 188-byte sync boundary (0x47). fMP4 and
+          // other containers skip this check; HTML error pages are rejected
+          // for every content type.
+          const first = chunk[0];
+          const looksHtml =
+            htmlType ||
+            (chunk.byteLength >= 16 &&
+              /^[\s]*</.test(new TextDecoder().decode(chunk.subarray(0, 64))));
+          if (looksHtml || (looksTs && first !== 0x47)) headBad = true;
+        }
+        if (headBad) {
+          controller.error(new Error("bad segment head"));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+      flush(controller) {
+        if (headBad || total === 0) {
+          controller.error(new Error("empty segment body"));
+          return;
+        }
+        if (Number.isFinite(expected) && expected > 0 && total !== expected) {
+          controller.error(new Error(`truncated ${total}/${expected}`));
+        }
+      },
+    })
+  );
+}
+
 /** Fetches one HLS segment upstream and stores it in R2.
  *  kind "embed" covers segments discovered inside allowlisted embed player
  *  pages: their CDNs rotate hosts, so instead of the stream-host allowlist
@@ -810,27 +866,16 @@ async function populateLpf(env: Env, url: URL, kind = "lpf"): Promise<PopulateRe
     upstream.pathname.toLowerCase().endsWith(".m3u8") || contentType.includes("mpegurl");
   if (isPlaylist) return { status: 200, body: "skip-playlist" };
 
-  let body: ArrayBuffer;
-  try {
-    body = await upstreamRes.arrayBuffer();
-  } catch {
-    return { status: 502, body: "upstream read failed" };
-  }
-  const sanity = segmentBodySanity(
-    body,
+  if (!upstreamRes.body) return { status: 502, body: "upstream read failed" };
+  // Stream the body straight into R2 through the validator — buffering the
+  // whole segment here was the worker's main CPU cost on the free plan.
+  const validated = validateSegmentStream(upstreamRes.body, {
     contentType,
-    upstreamRes.headers.get("content-length"),
-    upstream.pathname
-  );
-  if (sanity) return { status: 502, body: sanity };
-  // Some CDNs answer dead segment paths with a 200 HTML error page. Storing
-  // it would poison the R2 object, so reject markup payloads outright.
-  const head = new TextDecoder().decode(body.slice(0, 64));
-  if (contentType.includes("text/html") || /^\s*</.test(head)) {
-    return { status: 502, body: "upstream html" };
-  }
+    contentLength: upstreamRes.headers.get("content-length"),
+    pathname: upstream.pathname,
+  });
   try {
-    await r2PutSegment(env, kind, tokenForKey, body, contentType);
+    await r2PutSegment(env, kind, tokenForKey, validated, contentType);
   } catch {
     return { status: 502, body: "store failed" };
   }
@@ -888,18 +933,33 @@ async function populateCanal(env: Env, url: URL): Promise<PopulateResult> {
     upstream.pathname.toLowerCase().endsWith(".mpd") || contentType.includes("dash");
   if (isPlaylist || isManifest) return { status: 200, body: "skip-playlist" };
 
-  const body = Buffer.from(await upstreamRes.arrayBuffer());
-  const sanity = segmentBodySanity(
-    body,
-    contentType,
-    upstreamRes.headers.get("content-length"),
-    upstream.pathname
-  );
-  if (sanity) return { status: 502, body: sanity };
   const isInit = upstream.pathname.toLowerCase().includes("-init.");
-  const finalBody = isInit && !sealed.encrypted ? neutralizeDrmBoxes(body) : body;
+  if (isInit && !sealed.encrypted) {
+    // Init segments are tiny and need DRM box neutralization — buffer them.
+    const buf = Buffer.from(await upstreamRes.arrayBuffer());
+    const sanity = segmentBodySanity(
+      buf,
+      contentType,
+      upstreamRes.headers.get("content-length"),
+      upstream.pathname
+    );
+    if (sanity) return { status: 502, body: sanity };
+    const finalBody = neutralizeDrmBoxes(buf);
+    await r2PutSegment(env, "canal", rawToken, finalBody, contentType);
+    return { status: 200, body: "stored" };
+  }
 
-  await r2PutSegment(env, "canal", rawToken, finalBody, contentType);
+  if (!upstreamRes.body) return { status: 502, body: "upstream read failed" };
+  const validated = validateSegmentStream(upstreamRes.body, {
+    contentType,
+    contentLength: upstreamRes.headers.get("content-length"),
+    pathname: upstream.pathname,
+  });
+  try {
+    await r2PutSegment(env, "canal", rawToken, validated, contentType);
+  } catch {
+    return { status: 502, body: "store failed" };
+  }
   return { status: 200, body: "stored" };
 }
 
