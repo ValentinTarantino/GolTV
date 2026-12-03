@@ -30,7 +30,7 @@ const PL_STREAM_CACHE_TTL = 30 * 60 * 1000;
 const PL_AGENDA_CACHE_TTL = 5 * 60 * 1000;
 
 const PL_COOLDOWN_KEY = "pl:cooldown:until";
-const PL_AGENDA_CACHE_KEY = "pl:agenda:v2";
+const PL_AGENDA_CACHE_KEY = "pl:agenda:v3";
 // A dead agenda host must not be retried on every fixture poll: each failed
 // attempt can burn the fetch timeout plus the DNS fallbacks. Mark the source
 // down briefly and serve the stale list (or nothing) until it recovers.
@@ -124,7 +124,158 @@ export interface EventMatch {
 
 const decodeHtmlEntities = cleanAgendaText;
 
-export function parseAgendaHTML(html: string): EventMatch[] {
+const SPANISH_MONTHS: Record<string, number> = {
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
+  julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10,
+  noviembre: 11, diciembre: 12,
+};
+
+const dateTimeFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Europe/Madrid",
+  year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit",
+  hour12: false,
+});
+
+function madridDateString(at: Date): string {
+  const parts = dateTimeFormat.formatToParts(at);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** Offset (ms) of Europe/Madrid wall clock ahead of UTC at `at`. */
+function madridOffsetMs(at: Date): number {
+  const parts = dateTimeFormat.formatToParts(at);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const hour = get("hour") % 24;
+  const wallAsUTC = Date.UTC(get("year"), get("month") - 1, get("day"), hour, get("minute"), get("second"));
+  return wallAsUTC - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/**
+ * The agenda lists wall-clock times in Europe/Madrid on a header date that
+ * can lag a day behind the actual slate. Each fixture rolls forward a day
+ * while its slot sits too far in the past, so overnight kickoffs (00:00–04:00)
+ * land on the right broadcast day instead of inheriting the stale header.
+ */
+function agendaWallTimesToISO(entries: { hhmm: string }[], madridDate: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const STALE_MS = 4 * 60 * 60 * 1000;
+  entries.forEach((entry, index) => {
+    const [year, month, dayOfMonth] = madridDate.split("-").map(Number);
+    const [hour, minute] = entry.hhmm.split(":").map(Number);
+    const wallUTC = Date.UTC(year, month - 1, dayOfMonth, hour, minute);
+    // Madrid wall time → UTC: guess with the current offset, then refine
+    // once so DST edges land correctly.
+    const toUTC = (wall: number) => {
+      const guess = wall - madridOffsetMs(new Date(wall));
+      return wall - madridOffsetMs(new Date(guess));
+    };
+    let ms = toUTC(wallUTC);
+    for (let roll = 0; roll < 3 && ms < Date.now() - STALE_MS; roll++) {
+      ms = toUTC(wallUTC + (roll + 1) * 24 * 60 * 60 * 1000);
+    }
+    out.set(`${entry.hhmm}#${index}`, new Date(ms).toISOString());
+  });
+  return out;
+}
+
+interface ParsedEvent {
+  hhmm: string;
+  league: string;
+  homeTeam: string;
+  awayTeam: string;
+  slug: string;
+  sources: EventEmbed[];
+}
+
+/**
+ * Current agenda markup: each fixture is a `<li class="CC">` whose anchor
+ * carries "League: Home vs Away" plus a `<span class="t">HH:MM</span>`, and a
+ * nested list of `/eventos.html?r=` channel links.
+ */
+function parseAgendaListEvents(html: string): ParsedEvent[] {
+  const events: ParsedEvent[] = [];
+  const blockRe = /<li class="[A-Z]{2,8}"><a href="#">\s*([\s\S]*?)<span class="t">(\d{1,2}:\d{2})<\/span><\/a>\s*<ul>([\s\S]*?)<\/ul>\s*<\/li>/g;
+
+  let blockMatch;
+  while ((blockMatch = blockRe.exec(html)) !== null) {
+    const [, titleHtml, hhmm, listHtml] = blockMatch;
+    const titleText = decodeHtmlEntities(titleHtml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+    const colonIdx = titleText.indexOf(":");
+    const league = decodeHtmlEntities((colonIdx > 0 ? titleText.slice(0, colonIdx) : "Desconocido").trim());
+    const teamsText = colonIdx > 0 ? titleText.slice(colonIdx + 1).trim() : titleText;
+    const vsSplit = teamsText.split(/\s+vs\.?\s+/i);
+    if (vsSplit.length < 2) continue;
+    const homeTeam = stripMatchStageSuffix(vsSplit[0].trim());
+    const awayTeam = stripMatchStageSuffix(vsSplit.slice(1).join(" vs ").trim());
+    if (!homeTeam || !awayTeam) continue;
+    const titleSignal = `${league} ${homeTeam} ${awayTeam}`;
+    if (!isMenFootballMatch(league, homeTeam, awayTeam) || NON_FOOTBALL_TEXT.test(titleSignal)) continue;
+
+    const sources: EventEmbed[] = [];
+    const channelRe = /<a href="([^"]*eventos\.html\?r=[^"]*)"[^>]*>([\s\S]*?)<\/a>/g;
+    let channelMatch;
+    while ((channelMatch = channelRe.exec(listHtml)) !== null) {
+      const name = decodeHtmlEntities(
+        channelMatch[2].replace(/<[^>]*>/g, " ").replace(/\s*Calidad.*$/i, "").replace(/\s+/g, " ").trim()
+      );
+      sources.push({ id: channelMatch[1], name: name || "Canal" });
+    }
+
+    events.push({
+      hhmm,
+      league,
+      homeTeam,
+      awayTeam,
+      slug: `${homeTeam.toLowerCase().replace(/\s+/g, "-")}-vs-${awayTeam.toLowerCase().replace(/\s+/g, "-")}`,
+      sources,
+    });
+  }
+  return events;
+}
+
+/** "Agenda - Miercoles 2 de Diciembre de 2026" → "2026-12-02" (site wall date). */
+function parseAgendaHeaderDate(html: string): string | null {
+  const match = html.match(/Agenda\s*-\s*[A-Za-zÁÉÍÓÚáéíóú]+\s+(\d{1,2})\s+de\s+([A-Za-zÁÉÍÓÚáéíóú]+)\s+de\s+(\d{4})/i);
+  if (!match) return null;
+  const month = SPANISH_MONTHS[match[2].toLowerCase()];
+  if (!month) return null;
+  return `${match[3]}-${String(month).padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+}
+
+function parseAgendaListHTML(html: string): EventMatch[] {
+  const events = parseAgendaListEvents(html);
+  if (events.length === 0) return [];
+  const madridDate = parseAgendaHeaderDate(html) ?? madridDateString(new Date());
+  const isoByKey = agendaWallTimesToISO(events, madridDate);
+
+  const matches: EventMatch[] = [];
+  const seenKeys = new Set<string>();
+  events.forEach((event, index) => {
+    const dateISO = isoByKey.get(`${event.hhmm}#${index}`);
+    if (!dateISO) return;
+    const normalizeAggressive = (s: string) => s.toLowerCase()
+      .normalize("NFD").replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]/g, "");
+    const canonicalHome = normalizeAggressive(canonicalTeamForDedup(event.homeTeam, 0));
+    const canonicalAway = normalizeAggressive(canonicalTeamForDedup(event.awayTeam, 0));
+    const key = `${canonicalHome}|${canonicalAway}|${dateISO.slice(0, 10)}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    matches.push({
+      slug: event.slug,
+      homeTeam: event.homeTeam,
+      awayTeam: event.awayTeam,
+      league: event.league,
+      dateISO,
+      sources: event.sources,
+    });
+  });
+  return matches;
+}
+
+function parseAgendaLegacyHTML(html: string): EventMatch[] {
   const matches: EventMatch[] = [];
   const seenKeys = new Set<string>();
 
@@ -197,6 +348,12 @@ export function parseAgendaHTML(html: string): EventMatch[] {
   }
 
   return matches;
+}
+
+/** Current list markup first; the legacy `source-agenda-event` layout stays as fallback. */
+export function parseAgendaHTML(html: string): EventMatch[] {
+  const matches = parseAgendaListHTML(html);
+  return matches.length > 0 ? matches : parseAgendaLegacyHTML(html);
 }
 
 async function isInCooldown(): Promise<boolean> {

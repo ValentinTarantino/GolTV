@@ -107,6 +107,7 @@ export const SUPPORTED_LEAGUES: LeagueConfig[] = [
   { id: 78, name: "Bundesliga", country: "Alemania", countryFlag: "🇩🇪", slug: "bundesliga", season: 2026 },
   // Italia
   { id: 135, name: "Serie A", country: "Italia", countryFlag: "🇮🇹", slug: "serie-a-italia", season: 2026 },
+  { id: 137, name: "Copa Italia", country: "Italia", countryFlag: "🇮🇹", slug: "copa-italia", season: 2026 },
   // USA / CONCACAF
   { id: 332, name: "MLS", country: "Estados Unidos", countryFlag: "🇺🇸", slug: "mls", season: 2026 },
   { id: 18, name: "CONCACAF Champions Cup", country: "Internacional", countryFlag: "🌎", slug: "concacaf-champions-cup", season: 2026 },
@@ -114,6 +115,7 @@ export const SUPPORTED_LEAGUES: LeagueConfig[] = [
   { id: 5, name: "UEFA Nations League", country: "Internacional", countryFlag: "🌍", slug: "uefa-nations-league", season: 2026 },
   { id: 6, name: "CONCACAF Nations League", country: "Internacional", countryFlag: "🌎", slug: "concacaf-nations-league", season: 2026 },
   { id: 10, name: "Amistosos Internacionales", country: "Internacional", countryFlag: "🌎", slug: "amistosos", season: 2026 },
+  { id: 34, name: "Copa Mundial Sub-17", country: "Internacional", countryFlag: "🌎", slug: "copa-mundial-sub-17", season: 2026 },
 ];
 
 export const API_FOOTBALL_BASE = (process.env.API_FOOTBALL_BASE?.trim() ?? "").replace(/\/+$/, "");
@@ -330,6 +332,13 @@ const PL_LEAGUE_MAP: Record<string, number> = {
   "copa del rey de espana": 143,
   "copa del rey espana": 143,
   "copa rey": 143,
+  "copa mundial sub-17": 34,
+  "copa mundial sub 17": 34,
+  "mundial sub-17": 34,
+  "mundial sub 17": 34,
+  "copa del mundo sub-17": 34,
+  "fifa u17 world cup": 34,
+  "fifa world cup u17": 34,
   "premier league": 39,
   "premier": 39,
   "bundesliga": 78,
@@ -338,6 +347,10 @@ const PL_LEAGUE_MAP: Record<string, number> = {
   "serie a": 135,
   "serie a italia": 135,
   "copa italia": 137,
+  "copa de italia": 137,
+  "coppa italia": 137,
+  "coppa italia serie a": 137,
+  "copa italia serie a": 137,
   "mls": 332,
   "major league soccer": 332,
   "major league": 332,
@@ -426,6 +439,16 @@ export function isItalianSerieATeam(team: string): boolean {
     .replace(/\s+/g, " ")
     .trim();
   return ITALIAN_SERIE_A_TEAMS.has(normalized);
+}
+
+/**
+ * Whole-phrase team match inside a normalized "home away" string. Plain
+ * substring matching misfires on short club names ("anta" inside
+ * "Atalanta"), so boundaries are required on both ends.
+ */
+function teamNameAppearsInFixture(teamName: string, combinedTeams: string): boolean {
+  const escaped = teamName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`).test(combinedTeams);
 }
 
 const PANAMA_SERIE_A_TEAMS = [
@@ -786,7 +809,7 @@ export function matchPlLeague(plLeagueName: string, homeTeam?: string, awayTeam?
   // Resolve ambiguous Serie A fixtures from their clubs before applying the Italian default.
   let isEcuadorMatch = false;
   if (homeTeam || awayTeam) {
-    isEcuadorMatch = ECUADOR_SERIE_A_TEAMS.some((team) => combinedTeams.includes(normalizeText(team)));
+    isEcuadorMatch = ECUADOR_SERIE_A_TEAMS.some((team) => teamNameAppearsInFixture(normalizeText(team), combinedTeams));
     if (isEcuadorMatch && ["serie a", "serie a ecuador", "liga pro", "liga pro ecuador"].includes(normalized)) {
       return SUPPORTED_LEAGUES.find((league) => league.id === 57) ?? null;
     }
@@ -795,7 +818,7 @@ export function matchPlLeague(plLeagueName: string, homeTeam?: string, awayTeam?
 
   // Reject any match where teams are Saudi Pro League clubs — they must never appear under Argentine Liga Profesional
   if (homeTeam || awayTeam) {
-    const isSaudiMatch = SAUDI_PRO_LEAGUE_TEAMS.some((team) => combinedTeams.includes(normalizeText(team)));
+    const isSaudiMatch = SAUDI_PRO_LEAGUE_TEAMS.some((team) => teamNameAppearsInFixture(normalizeText(team), combinedTeams));
     if (isSaudiMatch) return null;
   }
 
