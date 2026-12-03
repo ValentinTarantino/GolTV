@@ -23,11 +23,12 @@ export const maxDuration = 60;
 
 const UPSTREAM_TIMEOUT_MS = 30_000;
 // Playlists are tiny; a live playlist older than a few seconds is useless.
-// 30s let a hung upstream node stall every viewer's poll for half a minute —
-// the player burns its buffer and freezes at the live edge. 12s fails fast
-// enough for the stale-playlist fallback to take over. Segments keep the
-// full timeout since they are larger and may legitimately take longer.
-const PLAYLIST_TIMEOUT_MS = 12_000;
+// A hung upstream must fail fast: hls.js abandons the manifest request at
+// ~10s, so the WHOLE fallback chain is bounded by PLAYLIST_DEADLINE_MS —
+// retries only happen while budget remains (flapping nodes fail fast and
+// deserve another attempt; hung ones burn the deadline and exit).
+const PLAYLIST_TIMEOUT_MS = 5_000;
+const PLAYLIST_DEADLINE_MS = 9_000;
 // Same stale-playlist fallback as /api/hls: providers rate-limit playlist
 // polls in bursts, so a last-good body (up to 60s) beats an error loop.
 const PLAYLIST_STALE_MAX_AGE_MS = 60_000;
@@ -179,19 +180,23 @@ export async function GET(request: Request): Promise<Response> {
       if (upstreamRes) viaFallback = true;
     } else {
       // Playlist or worker disabled: direct fetch with fallback chain.
-      // These CDN nodes flap (intermittent 404/504 between healthy 200s), so
-      // a single failed attempt must not kill the poll — retry the whole
-      // chain a few times before declaring the stream unavailable.
-      const attempts = maybePlaylist ? 3 : 1;
-      for (let attempt = 0; attempt < attempts && !upstreamRes?.ok; attempt++) {
+      // The whole chain is bounded by a hard deadline — a hung node must
+      // release the response (and the stale fallback) well under hls.js's
+      // ~10s manifest timeout. Retries only run while budget remains, so
+      // flapping nodes (fast 404s) get extra attempts for free.
+      const deadline = maybePlaylist ? Date.now() + PLAYLIST_DEADLINE_MS : Infinity;
+      const remaining = () => Math.max(0, deadline - Date.now());
+      const maxAttempts = maybePlaylist ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts && !upstreamRes?.ok && remaining() > 800; attempt++) {
         if (attempt > 0) {
-          await new Promise((resolve) => setTimeout(resolve, 400));
+          await new Promise((resolve) => setTimeout(resolve, 300));
         }
+        const perTry = Math.min(maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS, remaining());
         try {
           upstreamRes = await fetch(upstream, {
             headers,
             redirect: "follow",
-            signal: AbortSignal.timeout(maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS),
+            signal: AbortSignal.timeout(perTry),
             cache: "no-store",
           });
         } catch {
@@ -199,9 +204,17 @@ export async function GET(request: Request): Promise<Response> {
         }
 
         if (!upstreamRes?.ok) {
-          const fallback =
-            (await fetchViaHomeRelay(upstream, headers, maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS)) ??
-            (await fetchViaWorkerSeg(token, headers, maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS));
+          let fallback: Response | null = null;
+          const tHome = Math.min(perTry, remaining());
+          if (tHome > 300) {
+            fallback = await fetchViaHomeRelay(upstream, headers, tHome);
+          }
+          if (!fallback) {
+            const tWorker = Math.min(perTry, remaining());
+            if (tWorker > 300) {
+              fallback = await fetchViaWorkerSeg(token, headers, tWorker);
+            }
+          }
           if (fallback) {
             upstreamRes = fallback;
             viaFallback = true;

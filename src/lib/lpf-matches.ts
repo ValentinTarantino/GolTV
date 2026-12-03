@@ -268,8 +268,11 @@ async function playlistProbe(
       .filter((height) => Number.isFinite(height) && height > 0);
     if (!heights.length) return { dead: false };
     return { quality: heights.length > 1 ? "Auto" : `${heights[0]}p`, dead: false };
-  } catch {
-    return { dead: false };
+  } catch (error) {
+    // A probe timeout means the node cannot serve a playlist fast enough to
+    // be watchable — treat it as dead so it sinks below live sources.
+    const name = (error as { name?: string })?.name;
+    return { dead: name === "TimeoutError" || name === "AbortError" };
   }
 }
 
