@@ -284,6 +284,110 @@ async function fetchWithMirrorFallback(
   throw lastError ?? new Error("all upstream candidates failed");
 }
 
+/**
+ * Populate-side parallel range fetch. Viewers are throttled per connection
+ * by the upstream CDNs (~300-500KB/s), but the populate is the only consumer
+ * that needs the whole object — splitting it into concurrent Range GETs
+ * multiplies throughput so R2 fills before the player asks for the segment.
+ *
+ * The probe doubles as slice zero: `bytes=0-N` either returns 206 +
+ * Content-Range (seekable object → fan out the rest) or 200 with the full
+ * body (range ignored → buffer it like a normal fetch). Returns null when
+ * any part fails so callers can retry on the next playlist poll.
+ */
+const RANGE_PROBE_BYTES = 256 * 1024;
+const POPULATE_PARTS = 4;
+
+interface RangeFetchResult {
+  status: number;
+  headers: Headers;
+  body: ArrayBuffer;
+}
+
+async function fetchUpstreamRanges(
+  upstream: URL,
+  env: Env,
+  timeoutMs: number
+): Promise<RangeFetchResult | null> {
+  let probe: Response;
+  try {
+    probe = await fetchWithMirrorFallback(
+      upstream,
+      `bytes=0-${RANGE_PROBE_BYTES - 1}`,
+      env,
+      timeoutMs
+    );
+  } catch {
+    return null;
+  }
+  if (!probe.ok && probe.status !== 206) return null;
+
+  const contentRange = probe.headers.get("content-range") ?? "";
+  const total = Number(contentRange.match(/\/(\d+)\s*$/)?.[1] ?? 0);
+  const ranged = probe.status === 206 && Number.isFinite(total) && total > 0;
+
+  // A 206 without a parseable total would buffer only a slice — refuse it.
+  if (probe.status === 206) return null;
+
+  // Range ignored: the probe body already is the whole object.
+  if (!ranged) {
+    try {
+      return { status: probe.status, headers: probe.headers, body: await probe.arrayBuffer() };
+    } catch {
+      return null;
+    }
+  }
+
+  const probeBody = await probe.arrayBuffer().catch(() => null);
+  if (!probeBody) return null;
+  // The probe already covers the whole object.
+  if (total <= RANGE_PROBE_BYTES) {
+    const headers = new Headers(probe.headers);
+    headers.delete("Content-Range");
+    headers.set("Content-Length", String(total));
+    return { status: 200, headers, body: probeBody };
+  }
+
+  const rest = total - RANGE_PROBE_BYTES;
+  const chunk = Math.ceil(rest / POPULATE_PARTS);
+  const parts = await Promise.all(
+    Array.from({ length: POPULATE_PARTS }, (_, i) => {
+      const a = RANGE_PROBE_BYTES + i * chunk;
+      const b = Math.min(total - 1, RANGE_PROBE_BYTES + (i + 1) * chunk - 1);
+      return fetchWithMirrorFallback(upstream, `bytes=${a}-${b}`, env, timeoutMs)
+        .then(async (res) => {
+          if (res.status !== 206 && !res.ok) return null;
+          return res.arrayBuffer();
+        })
+        .catch(() => null);
+    })
+  );
+
+  let sum = probeBody.byteLength;
+  for (const part of parts) {
+    if (part === null) return null;
+    sum += part.byteLength;
+  }
+  // A part that came back short means a truncated transfer — reject rather
+  // than store a corrupt object.
+  if (sum !== total) return null;
+
+  const out = new Uint8Array(sum);
+  let offset = 0;
+  out.set(new Uint8Array(probeBody), offset);
+  offset += probeBody.byteLength;
+  for (const part of parts) {
+    if (part === null) return null;
+    out.set(new Uint8Array(part), offset);
+    offset += part.byteLength;
+  }
+
+  const headers = new Headers(probe.headers);
+  headers.delete("Content-Range");
+  headers.set("Content-Length", String(total));
+  return { status: 200, headers, body: out.buffer };
+}
+
 async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: WorkerCtx): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
@@ -805,35 +909,25 @@ async function populateLpf(env: Env, url: URL, kind = "lpf"): Promise<PopulateRe
     return { status: 200, body: "exists" };
   }
 
-  let upstreamRes: Response;
-  try {
-    upstreamRes = await fetchWithMirrorFallback(upstream, null, env, POPULATE_TIMEOUT_MS);
-  } catch {
-    // Dead/blackhole hosts make fetch throw (DNS, reset, timeout) — report a
-    // clean 502 instead of an unhandled exception so the app sees the same
-    // transient signal as an upstream HTTP error.
-    return { status: 502, body: "upstream unreachable" };
+  // Parallel range fetch: the upstream throttles per connection, so one
+  // populate pulls the segment in concurrent slices and R2 fills ahead of
+  // the viewers that will read it.
+  const ranged = await fetchUpstreamRanges(upstream, env, POPULATE_TIMEOUT_MS);
+  if (!ranged) return { status: 502, body: "upstream unreachable" };
+  if (ranged.status < 200 || ranged.status >= 300) {
+    return { status: 502, body: `upstream ${ranged.status}` };
   }
-  if (!upstreamRes.ok) return { status: 502, body: `upstream ${upstreamRes.status}` };
 
-  const contentType = upstreamRes.headers.get("content-type") ?? "";
+  const contentType = ranged.headers.get("content-type") ?? "";
   const isPlaylist =
     upstream.pathname.toLowerCase().endsWith(".m3u8") || contentType.includes("mpegurl");
   if (isPlaylist) return { status: 200, body: "skip-playlist" };
 
-  // Buffer the body: R2 put() rejects streams of unknown length, and an
-  // ArrayBuffer has a known length. segmentBodySanity rejects truncated or
-  // corrupt payloads before they can poison the bucket.
-  let body: ArrayBuffer;
-  try {
-    body = await upstreamRes.arrayBuffer();
-  } catch {
-    return { status: 502, body: "upstream read failed" };
-  }
+  const body = ranged.body;
   const sanity = segmentBodySanity(
     body,
     contentType,
-    upstreamRes.headers.get("content-length"),
+    ranged.headers.get("content-length"),
     upstream.pathname
   );
   if (sanity) return { status: 502, body: sanity };
@@ -885,19 +979,16 @@ async function populateCanal(env: Env, url: URL): Promise<PopulateResult> {
     return { status: 200, body: "exists" };
   }
 
-  const headers: Record<string, string> = { Accept: "*/*" };
-  // Single attempt: a dead or slow segment fails fast and Render's next
-  // playlist poll re-triggers the populate (the dedup entry is cleared on
-  // failure), instead of burning ~90s in retries inside the worker.
-  const upstreamRes = await fetch(upstream, {
-    headers,
-    redirect: "follow",
-    signal: AbortSignal.timeout(POPULATE_TIMEOUT_MS),
-    cache: "no-store",
-  });
-  if (!upstreamRes.ok) return { status: 502, body: `upstream ${upstreamRes.status}` };
+  // Same parallel-range fetch as populateLpf: canal CDNs throttle per
+  // connection too, and the populate is the only consumer that needs the
+  // whole object before viewers read it from R2.
+  const ranged = await fetchUpstreamRanges(upstream, env, POPULATE_TIMEOUT_MS);
+  if (!ranged) return { status: 502, body: "upstream unreachable" };
+  if (ranged.status < 200 || ranged.status >= 300) {
+    return { status: 502, body: `upstream ${ranged.status}` };
+  }
 
-  const contentType = upstreamRes.headers.get("content-type") ?? "";
+  const contentType = ranged.headers.get("content-type") ?? "";
   const isPlaylist =
     upstream.pathname.toLowerCase().endsWith(".m3u8") || contentType.includes("mpegurl");
   const isManifest =
@@ -907,11 +998,11 @@ async function populateCanal(env: Env, url: URL): Promise<PopulateResult> {
   const isInit = upstream.pathname.toLowerCase().includes("-init.");
   if (isInit && !sealed.encrypted) {
     // Init segments are tiny and need DRM box neutralization — buffer them.
-    const buf = Buffer.from(await upstreamRes.arrayBuffer());
+    const buf = Buffer.from(ranged.body);
     const sanity = segmentBodySanity(
       buf,
       contentType,
-      upstreamRes.headers.get("content-length"),
+      ranged.headers.get("content-length"),
       upstream.pathname
     );
     if (sanity) return { status: 502, body: sanity };
@@ -920,16 +1011,11 @@ async function populateCanal(env: Env, url: URL): Promise<PopulateResult> {
     return { status: 200, body: "stored" };
   }
 
-  let body: ArrayBuffer;
-  try {
-    body = await upstreamRes.arrayBuffer();
-  } catch {
-    return { status: 502, body: "upstream read failed" };
-  }
+  const body = ranged.body;
   const sanity = segmentBodySanity(
     body,
     contentType,
-    upstreamRes.headers.get("content-length"),
+    ranged.headers.get("content-length"),
     upstream.pathname
   );
   if (sanity) return { status: 502, body: sanity };
