@@ -332,64 +332,35 @@ async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: WorkerCt
   const range = request.headers.get("range");
   const bucket = env.SEGMENTS_BUCKET;
 
-  // Populate-on-miss: try R2 first, populate if missing (no Range requests)
+  // Serve from R2 when the proactive populate already stored the segment.
+  // A miss falls through to the plain upstream passthrough below: writing
+  // the segment to R2 on the viewer path doubles the per-byte CPU cost of
+  // every cold segment (tee + upload), which is what pushed this worker
+  // over the Free-plan CPU limit and cut playback mid-stream. R2 is filled
+  // exclusively by /api/populate — one call per unique segment instead of
+  // one per viewer.
   if (bucket && request.method === "GET" && !range) {
     const tokenForKey = rawToken ?? upstream.toString();
     const key = r2SegmentKey(segKind, tokenForKey);
     const fromR2 = await r2ServeSegment(bucket, key);
     if (fromR2) return fromR2;
+  }
 
-    // Populate and serve
+  // Playlists relay straight through with no-store — never cached anywhere.
+  if (upstream.pathname.toLowerCase().endsWith(".m3u8")) {
     try {
-      const upstreamRes = await fetchWithMirrorFallback(upstream, null, env, POPULATE_TIMEOUT_MS);
-      if (!upstreamRes.ok) throw new Error(`upstream ${upstreamRes.status}`);
-
-      const contentType = upstreamRes.headers.get("content-type") ?? "";
-      const isPlaylist =
-        upstream.pathname.toLowerCase().endsWith(".m3u8") || contentType.includes("mpegurl");
-      if (isPlaylist) {
-        // Playlists must never be cached — relay without R2 populate.
-        return new Response(upstreamRes.body, {
-          status: upstreamRes.status,
-          headers: withPassthrough(upstreamRes, NO_STORE_HEADERS),
-        });
-      }
-
-      // Tee the upstream body: one branch streams into R2, the other goes
-      // straight to the viewer — the segment is never buffered in memory.
-      // The R2 put must NOT be awaited before responding: on a slow upstream
-      // the whole segment would have to download first, stalling every
-      // fallback viewer for seconds. waitUntil keeps the worker alive for
-      // the upload while the client streams immediately.
-      if (upstreamRes.body) {
-        const [forR2, forClient] = upstreamRes.body.tee();
-        const put = r2PutSegment(env, segKind, tokenForKey, forR2, contentType || "video/mp2t").catch(
-          (error) => console.warn("[seg-relay] r2 put failed:", error)
-        );
-        if (ctx) ctx.waitUntil(put);
-        else await put;
-        return new Response(forClient, {
-          status: 200,
-          headers: { ...SEGMENT_HEADERS, "Content-Type": contentType || "video/mp2t" },
-        });
-      }
-      const body = await upstreamRes.arrayBuffer();
-      const putBuffered = r2PutSegment(env, segKind, tokenForKey, body, contentType || "video/mp2t").catch(
-        (error) => console.warn("[seg-relay] r2 put failed:", error)
-      );
-      if (ctx) ctx.waitUntil(putBuffered);
-      else await putBuffered;
-      return new Response(body, {
-        status: 200,
-        headers: { ...SEGMENT_HEADERS, "Content-Type": contentType || "video/mp2t" },
+      const playlistRes = await fetchWithMirrorFallback(upstream, range, env, POPULATE_TIMEOUT_MS);
+      return new Response(playlistRes.body, {
+        status: playlistRes.status,
+        headers: withPassthrough(playlistRes, NO_STORE_HEADERS),
       });
     } catch (error) {
-      console.warn("[seg-relay] lpf populate-on-miss failed:", error);
-      // Fall through to upstream fetch as backup
+      console.warn("[seg-relay] playlist upstream failed:", error);
+      return new Response("Stream unavailable", { status: 502 });
     }
   }
 
-  // Passthrough to upstream (Range requests or R2 disabled)
+  // Passthrough to upstream (misses, Range requests or R2 disabled)
   try {
     const upstreamRes = await fetchWithMirrorFallback(upstream, range, env);
 
