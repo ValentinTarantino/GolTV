@@ -718,6 +718,35 @@ async function r2ServeSegment(
   return new Response(body, { status: 200, headers });
 }
 
+/**
+ * Rejects bodies that would poison R2: a truncated transfer (upstream closed
+ * early but fetch still resolved) or a TS segment whose payload does not
+ * start on a 188-byte sync boundary. A corrupt object is worse than a 502 —
+ * it hangs or fails every viewer at that timestamp until the token bucket
+ * rotates, and the edge caches the URL as immutable.
+ */
+function segmentBodySanity(
+  body: ArrayBuffer | Uint8Array,
+  contentType: string,
+  contentLength: string | null,
+  pathname = ""
+): string | null {
+  if (body.byteLength === 0) return "empty body";
+  if (contentLength) {
+    const expected = Number(contentLength);
+    if (Number.isFinite(expected) && expected > 0 && body.byteLength !== expected) {
+      return `truncated ${body.byteLength}/${expected}`;
+    }
+  }
+  const looksTs =
+    contentType.includes("mp2t") || /\.ts($|\?)/i.test(pathname);
+  if (looksTs && body.byteLength >= 188) {
+    const first = body instanceof Uint8Array ? body[0] : new Uint8Array(body)[0];
+    if (first !== 0x47) return "bad ts sync";
+  }
+  return null;
+}
+
 interface PopulateResult {
   status: number;
   body: string;
@@ -787,6 +816,13 @@ async function populateLpf(env: Env, url: URL, kind = "lpf"): Promise<PopulateRe
   } catch {
     return { status: 502, body: "upstream read failed" };
   }
+  const sanity = segmentBodySanity(
+    body,
+    contentType,
+    upstreamRes.headers.get("content-length"),
+    upstream.pathname
+  );
+  if (sanity) return { status: 502, body: sanity };
   // Some CDNs answer dead segment paths with a 200 HTML error page. Storing
   // it would poison the R2 object, so reject markup payloads outright.
   const head = new TextDecoder().decode(body.slice(0, 64));
@@ -853,6 +889,13 @@ async function populateCanal(env: Env, url: URL): Promise<PopulateResult> {
   if (isPlaylist || isManifest) return { status: 200, body: "skip-playlist" };
 
   const body = Buffer.from(await upstreamRes.arrayBuffer());
+  const sanity = segmentBodySanity(
+    body,
+    contentType,
+    upstreamRes.headers.get("content-length"),
+    upstream.pathname
+  );
+  if (sanity) return { status: 502, body: sanity };
   const isInit = upstream.pathname.toLowerCase().includes("-init.");
   const finalBody = isInit && !sealed.encrypted ? neutralizeDrmBoxes(body) : body;
 
