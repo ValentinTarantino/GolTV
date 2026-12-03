@@ -57,3 +57,8 @@ worker-secrets.json
 .dev.vars
 .wrangler/
 r2-cors.json
+
+# diagnostic/soak scratch scripts
+/scan*.mjs
+/soak*.mjs
+/*.log
