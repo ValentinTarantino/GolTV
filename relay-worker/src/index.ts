@@ -275,7 +275,7 @@ async function fetchWithMirrorFallback(
   throw lastError ?? new Error("all upstream candidates failed");
 }
 
-async function handleLpfSeg(request: Request, env: Env, url: URL): Promise<Response> {
+async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
@@ -348,16 +348,28 @@ async function handleLpfSeg(request: Request, env: Env, url: URL): Promise<Respo
 
       // Tee the upstream body: one branch streams into R2, the other goes
       // straight to the viewer — the segment is never buffered in memory.
+      // The R2 put must NOT be awaited before responding: on a slow upstream
+      // the whole segment would have to download first, stalling every
+      // fallback viewer for seconds. waitUntil keeps the worker alive for
+      // the upload while the client streams immediately.
       if (upstreamRes.body) {
         const [forR2, forClient] = upstreamRes.body.tee();
-        await r2PutSegment(env, segKind, tokenForKey, forR2, contentType || "video/mp2t");
+        const put = r2PutSegment(env, segKind, tokenForKey, forR2, contentType || "video/mp2t").catch(
+          (error) => console.warn("[seg-relay] r2 put failed:", error)
+        );
+        if (ctx) ctx.waitUntil(put);
+        else await put;
         return new Response(forClient, {
           status: 200,
           headers: { ...SEGMENT_HEADERS, "Content-Type": contentType || "video/mp2t" },
         });
       }
       const body = await upstreamRes.arrayBuffer();
-      await r2PutSegment(env, segKind, tokenForKey, body, contentType || "video/mp2t");
+      const putBuffered = r2PutSegment(env, segKind, tokenForKey, body, contentType || "video/mp2t").catch(
+        (error) => console.warn("[seg-relay] r2 put failed:", error)
+      );
+      if (ctx) ctx.waitUntil(putBuffered);
+      else await putBuffered;
       return new Response(body, {
         status: 200,
         headers: { ...SEGMENT_HEADERS, "Content-Type": contentType || "video/mp2t" },
@@ -503,7 +515,7 @@ async function canalFetchUpstream(url: URL, headers: Record<string, string>): Pr
   throw lastError instanceof Error ? lastError : new Error("upstream unavailable");
 }
 
-async function handleCanalSeg(request: Request, env: Env, url: URL): Promise<Response> {
+async function handleCanalSeg(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
@@ -593,13 +605,15 @@ async function handleCanalSeg(request: Request, env: Env, url: URL): Promise<Res
     if (!needsDrmRewrite) {
       if (r2Key && env.SEGMENTS_BUCKET && upstreamRes.body) {
         const [forR2, forClient] = upstreamRes.body.tee();
-        await r2PutSegment(
+        const put = r2PutSegment(
           env,
           "canal-dash",
           upstream.href,
           forR2,
           contentType || "application/octet-stream"
         ).catch(() => {});
+        if (ctx) ctx.waitUntil(put);
+        else await put;
         return new Response(forClient, {
           status: upstreamRes.status,
           statusText: upstreamRes.statusText,
@@ -1046,7 +1060,7 @@ async function handleMediaR2(request: Request, env: Env, url: URL): Promise<Resp
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const t0 = performance.now();
     const url = new URL(request.url);
 
@@ -1055,9 +1069,9 @@ export default {
     if (url.hostname === "media.goltv.stream") {
       res = await handleMediaR2(request, env, url);
     } else if (url.pathname === "/api/hls/seg" || url.pathname.startsWith("/api/hls/seg/")) {
-      res = await handleLpfSeg(request, env, url);
+      res = await handleLpfSeg(request, env, url, ctx);
     } else if (url.pathname === "/api/canales/seg" || url.pathname.startsWith("/api/canales/seg/")) {
-      res = await handleCanalSeg(request, env, url);
+      res = await handleCanalSeg(request, env, url, ctx);
     } else if (url.pathname === "/api/populate" || url.pathname.startsWith("/api/populate/")) {
       res = await handlePopulate(request, env, url);
     } else {
