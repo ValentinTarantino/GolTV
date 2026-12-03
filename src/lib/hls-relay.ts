@@ -47,7 +47,10 @@ const CORS_HEADERS = {
 export const PLAYLIST_HEADERS = {
   ...CORS_HEADERS,
   "Content-Type": "application/vnd.apple.mpegurl",
-  "Cache-Control": "no-store, no-cache, must-revalidate",
+  // Browsers always revalidate (max-age=0); shared caches may keep the body
+  // for 4s. With a Cloudflare cache rule on /api/hls this lets the edge
+  // answer repeat viewers without touching the origin at all.
+  "Cache-Control": "public, max-age=0, s-maxage=4",
 };
 
 const EDGE_REFERER = process.env.PLAYER_SIX_REFERER || "";

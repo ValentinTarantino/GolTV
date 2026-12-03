@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { heartbeatViewer, getViewerCount, removeViewer } from "@/lib/viewers";
+import { heartbeatViewer, getViewerCount, removeViewer, touchViewer } from "@/lib/viewers";
 import {
   validateQuery,
   validateBody,
@@ -26,6 +26,11 @@ export async function POST(request: Request) {
   if ("error" in validation) return validation.error;
 
   const { matchId, viewerId, action } = validation.data;
+  // "beat": lightweight keep-alive — throttled touchViewer write, no count.
+  if (action === "beat") {
+    void touchViewer(matchId, viewerId, undefined, extractViewerMeta(request)).catch(() => {});
+    return Response.json({ ok: true });
+  }
   const count =
     action === "leave"
       ? await removeViewer(matchId, viewerId)

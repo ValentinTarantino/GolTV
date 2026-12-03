@@ -54,7 +54,8 @@ const PASSTHROUGH_HEADERS = [
 const PLAYLIST_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Content-Type": "application/vnd.apple.mpegurl",
-  "Cache-Control": "no-store, no-cache, must-revalidate",
+  // Edge-cacheable for 4s via the zone cache rule; browsers revalidate.
+  "Cache-Control": "public, max-age=0, s-maxage=4",
 };
 
 function getClientIP(request: Request): string {

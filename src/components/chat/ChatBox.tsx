@@ -7,6 +7,7 @@ import { DEFAULT_CHAT_COLORS, isChatColor, isChatPaletteColor, type ChatColors }
 import { getAdminSession, setAdminFlag } from "@/lib/admin";
 import ChatColorSelect from "./ChatColorSelect";
 import type { ChatMessage } from "@/lib/chat";
+import { VIEWER_ID_STORAGE_KEY } from "@/lib/viewer-id";
 
 interface ChatBoxProps {
   matchId: string;
@@ -19,6 +20,7 @@ const POLL_FAST_MS = 3000;
 const POLL_SLOW_MS = 15000;
 /** Poll fast for this long after the last chat activity, then back off. */
 const ACTIVE_WINDOW_MS = 60_000;
+const PRESENCE_BEAT_MS = 30_000;
 
 function readPreference(key: string): string | null {
   try { return typeof window === "undefined" ? null : localStorage.getItem(key); }
@@ -198,6 +200,23 @@ function ChatSession({ matchId }: ChatBoxProps) {
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [fetchMessages]);
+
+  // Per-match presence beat: chat polls are edge-cached and may never reach
+  // the origin, so the match viewer count needs its own keep-alive.
+  useEffect(() => {
+    const beat = () => {
+      const viewerId = readPreference(VIEWER_ID_STORAGE_KEY);
+      if (!viewerId) return;
+      void fetch("/api/viewers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ matchId, viewerId, action: "beat" }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const timer = window.setInterval(beat, PRESENCE_BEAT_MS);
+    return () => window.clearInterval(timer);
+  }, [matchId]);
 
   useEffect(() => {
     if (!messages.length) return;

@@ -55,7 +55,7 @@ describe("/api/chat", () => {
       }));
       expect(res.status).toBe(200);
       const response = await GET(makeGetRequest("http://localhost/api/chat?matchId=44444"));
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("Cache-Control")).toBe("public, max-age=0, s-maxage=3");
       const { messages } = await response.json();
       expect(messages).toHaveLength(1);
       expect(messages[0]).toMatchObject({ nick: "ColorFan", nickColor: "#00ffff", textColor: "#ff8800" });

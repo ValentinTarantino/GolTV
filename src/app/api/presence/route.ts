@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { heartbeatViewer, getViewerCount, removeViewer, SITE_PRESENCE_ID } from "@/lib/viewers";
+import { heartbeatViewer, getViewerCount, removeViewer, touchViewer, SITE_PRESENCE_ID } from "@/lib/viewers";
 import { extractViewerMeta } from "@/lib/viewer-meta";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ const PRESENCE_ID = SITE_PRESENCE_ID;
 
 const postSchema = z.object({
   viewerId: z.string().min(1).max(128),
-  action: z.enum(["join", "leave"]).optional(),
+  action: z.enum(["join", "leave", "beat"]).optional(),
 });
 
 export async function POST(request: Request): Promise<Response> {
@@ -30,6 +30,13 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { viewerId, action } = validation.data;
+  // "beat" is the dedicated keep-alive ping: it refreshes lastSeen through
+  // the throttled touchViewer (no countDocuments) so presence does not
+  // depend on chat/playlist polls reaching the origin.
+  if (action === "beat") {
+    void touchViewer(PRESENCE_ID, viewerId, undefined, extractViewerMeta(request)).catch(() => {});
+    return Response.json({ ok: true });
+  }
   const count =
     action === "leave"
       ? await removeViewer(PRESENCE_ID, viewerId)

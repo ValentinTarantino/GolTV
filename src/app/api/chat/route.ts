@@ -24,6 +24,12 @@ function getClientIP(request: Request): string {
 
 export const dynamic = "force-dynamic";
 
+// Latest-messages payloads are identical for every viewer of a match, so a
+// 3s edge cache is safe: browsers revalidate, Cloudflare answers repeats.
+const CHAT_EDGE_HEADERS = {
+  "Cache-Control": "public, max-age=0, s-maxage=3",
+};
+
 const chatGetSchema = z.object({
   matchId: chatMatchIdSchema,
   offset: z.string().regex(/^\d+$/).optional(),
@@ -55,9 +61,7 @@ export async function GET(request: Request) {
     if (safeOffset === 0) {
       const cached = getSharedPlaylist(cacheKey);
       if (cached !== null) {
-        return Response.json(JSON.parse(cached), {
-          headers: { "Cache-Control": "no-store" },
-        });
+        return Response.json(JSON.parse(cached), { headers: CHAT_EDGE_HEADERS });
       }
     }
     const messages = await getChatMessages(matchId, safeOffset);
@@ -65,7 +69,7 @@ export async function GET(request: Request) {
     const deleted = safeOffset > 0 ? await getDeletedChatMessageIds(matchId) : [];
     const payload = { messages, persistent: isMongoConfigured(), deleted };
     if (safeOffset === 0) setSharedPlaylist(cacheKey, JSON.stringify(payload));
-    return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    return Response.json(payload, { headers: CHAT_EDGE_HEADERS });
   } catch {
     return createErrorResponse("Chat unavailable", 503);
   }

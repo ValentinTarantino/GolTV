@@ -155,7 +155,7 @@ describe("/api/hls", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/vnd.apple.mpegurl");
-    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=0, s-maxage=4");
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     expect(body).toContain("/api/hls/seg?t=");
     // The rewritten playlist seals every segment: no upstream host leaks.
