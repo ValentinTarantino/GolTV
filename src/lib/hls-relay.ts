@@ -155,14 +155,13 @@ export async function relayUpstream(
   range: string | null
 ): Promise<Response> {
   // .m3u8 URLs are playlists before we even fetch them: serve repeat viewers
-  // of the same channel from the shared 2s cache and skip the upstream trip.
-  // Populate waits still run on hits — segments referenced by the cached
-  // body may still be uploading to R2.
+  // of the same channel from the shared cache and skip the upstream trip.
+  // No populate settle here: the cached body already has resolved segment
+  // URLs, so waiting would only add latency to every poll.
   const maybePlaylist = upstream.pathname.toLowerCase().endsWith(".m3u8");
   if (maybePlaylist && !range) {
     const cached = getSharedPlaylist(upstream.href);
     if (cached !== null) {
-      await settleSegmentPopulates();
       return new Response(cached, { status: 200, headers: PLAYLIST_HEADERS });
     }
   }
@@ -182,7 +181,6 @@ export async function relayUpstream(
     ) {
       const stale = getStaleSharedPlaylist(upstream.href, PLAYLIST_STALE_MAX_AGE_MS);
       if (stale !== null) {
-        await settleSegmentPopulates();
         return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
       }
     }
@@ -232,7 +230,6 @@ export async function relayUpstream(
     if (maybePlaylist && !range) {
       const stale = getStaleSharedPlaylist(upstream.href, PLAYLIST_STALE_MAX_AGE_MS);
       if (stale !== null) {
-        await settleSegmentPopulates();
         return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
       }
     }
@@ -352,7 +349,6 @@ export async function relayEmbedPage(rawPage: string): Promise<Response> {
   const cacheKey = `embed:${page.href}`;
   const cached = getSharedPlaylist(cacheKey);
   if (cached !== null) {
-    await settleSegmentPopulates();
     return new Response(cached, { status: 200, headers: PLAYLIST_HEADERS });
   }
 
@@ -363,7 +359,6 @@ export async function relayEmbedPage(rawPage: string): Promise<Response> {
     if (status !== 429 && status < 500) return null;
     const stale = getStaleSharedPlaylist(cacheKey, PLAYLIST_STALE_MAX_AGE_MS);
     if (stale === null) return null;
-    await settleSegmentPopulates();
     return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
   };
 

@@ -379,8 +379,15 @@ export function triggerSegmentPopulate(kind: string, token: string): void {
  * Waits for in-flight populates, bounded by `timeoutMs`. Playlist routes call
  * this after rewriting so the emitted R2 URLs point at stored objects; on
  * timeout the populate still finishes via `after()` and later polls retry.
+ *
+ * The cap must stay well under the ~2-4s live-playlist poll interval: with a
+ * congested upstream every populate stays pending, so an 8s wait made EVERY
+ * playlist response arrive late and starved the player's buffer. 2.5s still
+ * catches fast populates; slow ones resolve to the worker relay fallback,
+ * which streams the segment directly while the populate finishes in the
+ * background for the next poll.
  */
-export async function settleSegmentPopulates(timeoutMs = 8000): Promise<void> {
+export async function settleSegmentPopulates(timeoutMs = 2500): Promise<void> {
   // Drain the queue first: populates triggered microseconds ago by the
   // playlist rewrite must be awaited, not left sitting in the flush timer.
   flushPopulateQueue();

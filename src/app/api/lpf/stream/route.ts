@@ -22,6 +22,12 @@ export const maxDuration = 60;
  */
 
 const UPSTREAM_TIMEOUT_MS = 30_000;
+// Playlists are tiny; a live playlist older than a few seconds is useless.
+// 30s let a hung upstream node stall every viewer's poll for half a minute —
+// the player burns its buffer and freezes at the live edge. 12s fails fast
+// enough for the stale-playlist fallback to take over. Segments keep the
+// full timeout since they are larger and may legitimately take longer.
+const PLAYLIST_TIMEOUT_MS = 12_000;
 // Same stale-playlist fallback as /api/hls: providers rate-limit playlist
 // polls in bursts, so a last-good body (up to 60s) beats an error loop.
 const PLAYLIST_STALE_MAX_AGE_MS = 60_000;
@@ -74,7 +80,8 @@ function getClientIP(request: Request): string {
  */
 async function fetchViaHomeRelay(
   upstream: URL,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
 ): Promise<Response | null> {
   if (!needsHomeRelay(upstream.hostname)) return null;
   const relay = await getHomeRelayUrl();
@@ -86,7 +93,7 @@ async function fetchViaHomeRelay(
       {
         headers,
         redirect: "follow",
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       }
     );
@@ -148,7 +155,6 @@ export async function GET(request: Request): Promise<Response> {
   if (maybePlaylist && !request.headers.get("range")) {
     const cached = getSharedPlaylist(upstream.href);
     if (cached !== null) {
-      await settleSegmentPopulates();
       return new Response(cached, { status: 200, headers: PLAYLIST_HEADERS });
     }
   }
@@ -176,7 +182,7 @@ export async function GET(request: Request): Promise<Response> {
         upstreamRes = await fetch(upstream, {
           headers,
           redirect: "follow",
-          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+          signal: AbortSignal.timeout(maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS),
           cache: "no-store",
         });
       } catch {
@@ -185,7 +191,7 @@ export async function GET(request: Request): Promise<Response> {
 
       if (!upstreamRes?.ok) {
         const fallback =
-          (await fetchViaHomeRelay(upstream, headers)) ??
+          (await fetchViaHomeRelay(upstream, headers, maybePlaylist ? PLAYLIST_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS)) ??
           (await fetchViaWorkerSeg(token, headers));
         if (fallback) {
           upstreamRes = fallback;
@@ -199,7 +205,6 @@ export async function GET(request: Request): Promise<Response> {
       if (maybePlaylist && (status === 429 || status >= 500)) {
         const stale = getStaleSharedPlaylist(upstream.href, PLAYLIST_STALE_MAX_AGE_MS);
         if (stale !== null) {
-          await settleSegmentPopulates();
           return new Response(stale, { status: 200, headers: PLAYLIST_HEADERS });
         }
       }
