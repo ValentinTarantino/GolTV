@@ -42,6 +42,7 @@ const LEAGUE_SLUGS: Record<number, string[]> = {
   135: ["ita.1"], // Serie A
   332: ["usa.1"], // MLS
   18: ["concacaf.champions_cup"],
+  34: ["fifa.world.u17"], // Copa Mundial Sub-17
 };
 
 export interface EspnEvent {

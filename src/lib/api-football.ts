@@ -1,4 +1,4 @@
-import { API_FOOTBALL_BASE, SUPPORTED_LEAGUES, getBroadcastChannels } from "./constants";
+import { API_FOOTBALL_BASE, SUPPORTED_LEAGUES, getBroadcastChannels, getLeagueLogo } from "./constants";
 import { proxyImageUrl } from "./public-url";
 import type { Match, MatchStatusShort } from "./types";
 
@@ -176,7 +176,9 @@ function fixtureToMatch(fixture: APIFixture): Match {
       id: fixture.league.id,
       name: knownLeague ? knownLeague.name : fixture.league.name,
       country: fixture.league.country,
-      logo: proxyImageUrl(fixture.league.logo),
+      // API-Football ships the CONMEBOL badge for the U-17 World Cup;
+      // the curated logo is the real FIFA one.
+      logo: proxyImageUrl(fixture.league.id === 34 ? getLeagueLogo(34) : fixture.league.logo),
       flag: fixture.league.flag || "",
       slug: getSlugForLeague(fixture.league.id, fixture.league.name),
     },

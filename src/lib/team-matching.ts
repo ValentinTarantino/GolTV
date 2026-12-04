@@ -33,8 +33,12 @@ export function teamsMatch(a: string, b: string): boolean {
   // Check with aliases (e.g., "river" -> "riverplate")
   const aliasA = PROMIEDOS_ALIASES[na];
   const aliasB = PROMIEDOS_ALIASES[nb];
-  if (aliasA && aliasA === nb) return true;
-  if (aliasB && aliasB === na) return true;
+  const tokensA = significantTokens(a);
+  const tokensB = significantTokens(b);
+  // Aliases may target a single token of a longer name ("greece" inside
+  // "Greece U17"), not just the full normalized string.
+  if (aliasA && (aliasA === nb || tokensB.includes(aliasA))) return true;
+  if (aliasB && (aliasB === na || tokensA.includes(aliasB))) return true;
   if (aliasA && aliasB && aliasA === aliasB) return true;
 
   const shorter = na.length <= nb.length ? na : nb;
@@ -44,8 +48,6 @@ export function teamsMatch(a: string, b: string): boolean {
   // identifies the club when the full token is unique enough.
   if (shorter.length >= 4 && longer.startsWith(shorter)) return true;
 
-  const tokensA = significantTokens(a);
-  const tokensB = significantTokens(b);
   if (tokensA.length === 0 || tokensB.length === 0) return false;
 
   let hits = 0;
