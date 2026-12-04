@@ -1,5 +1,5 @@
 import { getCache, setCache } from "./cache";
-import { toEmbedRelayUrl } from "./hls-proxy";
+import { isAllowedStreamUrl, toEmbedRelayUrl, toHlsProxyUrl } from "./hls-proxy";
 import type { Channel } from "./types";
 
 /**
@@ -230,6 +230,70 @@ export async function resolveEmbedPlaylist(page: URL): Promise<URL | null> {
   }
 }
 
+const HTML_M3U8_RE = /https?:\/\/[^\s"'<>\\)]+?\.m3u8(?:\?[^\s"'<>\\)]*)?/gi;
+const FRAME_TAG_RE = /<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/i;
+const IP_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$|^\[/;
+
+async function fetchEmbedHtml(page: URL, referer?: string): Promise<string | null> {
+  try {
+    const response = await fetch(page, {
+      headers: {
+        "User-Agent": EMBED_USER_AGENT,
+        Accept: "text/html,application/xhtml+xml",
+        Referer: referer ?? `${page.origin}/`,
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const type = response.headers.get("content-type") ?? "";
+    if (type && !type.includes("html")) return null;
+    return await response.text();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fallback for embed pages outside the kora-plus family that publish their
+ * playlist straight in the markup (tvf90-style Clappr/cdnpeer players): the
+ * page iframes a sibling that inlines the signed `.m3u8` URL. Follow up to
+ * two same-host iframe hops looking for an allowlisted playlist; anything
+ * else returns null so the caller keeps its iframe fallback.
+ */
+export async function resolveDirectHls(start: URL): Promise<URL | null> {
+  // Each hop remembers the page that framed it: providers gate the child on
+  // the parent's full URL, not just its origin.
+  let frontier: { url: URL; referer?: string }[] = [{ url: start }];
+  for (let depth = 0; depth < 3 && frontier.length > 0; depth++) {
+    const next: { url: URL; referer?: string }[] = [];
+    for (const { url: page, referer } of frontier) {
+      const html = await fetchEmbedHtml(page, referer ?? `${page.origin}/`);
+      if (!html) continue;
+      for (const match of html.matchAll(HTML_M3U8_RE)) {
+        const candidate = httpsUrl(match[0].replace(/&amp;/g, "&"));
+        if (candidate && isAllowedStreamUrl(candidate)) return candidate;
+      }
+      const frame = html.match(FRAME_TAG_RE);
+      if (frame && depth < 2) {
+        try {
+          const child = new URL(frame[1].replace(/&amp;/g, "&"), page);
+          if (
+            child.protocol === "https:" &&
+            child.hostname === page.hostname &&
+            !IP_LITERAL_RE.test(child.hostname)
+          ) {
+            next.push({ url: child, referer: page.href });
+          }
+        } catch { /* ignore malformed frame src */ }
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
 /**
  * Drop the duplicated row of a signal once it plays natively. The feed lists
  * every signal twice (a frame-restricted "generated" wrapper and the page it
@@ -255,16 +319,35 @@ export async function resolveEmbedChannels(channels: Channel[]): Promise<Channel
     channels.map(async (channel): Promise<Channel> => {
       if (channel.kind !== "iframe") return channel;
       const page = await embedPageFor(channel.url);
-      if (!page) return channel;
-      const playlist = await resolveEmbedPlaylist(page);
-      if (!playlist) return channel;
-      return {
-        id: channel.id,
-        name: channel.name,
-        url: toEmbedRelayUrl(page.href),
-        kind: "hls",
-        ...(channel.headers ? { headers: channel.headers } : {}),
-      };
+      if (page) {
+        const playlist = await resolveEmbedPlaylist(page);
+        if (playlist) {
+          return {
+            id: channel.id,
+            name: channel.name,
+            url: toEmbedRelayUrl(page.href),
+            kind: "hls",
+            ...(channel.headers ? { headers: channel.headers } : {}),
+          };
+        }
+      }
+      // Non-wrapper embeds (tvf90-style player pages) can still publish a
+      // direct allowlisted playlist; upgrade those too so every feed option
+      // plays natively instead of showing a dead frame.
+      const directPage = httpsUrl(channel.url);
+      if (directPage) {
+        const direct = await resolveDirectHls(directPage).catch(() => null);
+        if (direct) {
+          return {
+            id: channel.id,
+            name: channel.name,
+            url: toHlsProxyUrl(direct.href),
+            kind: "hls",
+            ...(channel.headers ? { headers: channel.headers } : {}),
+          };
+        }
+      }
+      return channel;
     })
   );
   return collapseDuplicateLabels(resolved);
