@@ -1,5 +1,6 @@
 ﻿import { getCache, setCache, incrementCounter } from "./cache";
 import { CHAT_DELETED_COLLECTION, getChatCollection, getDb } from "./mongo";
+import { publishChatMessage } from "./chat-events";
 import { isChatColor, isChatPaletteColor, type ChatColors } from "./chat-colors";
 
 export interface ChatMessage {
@@ -327,7 +328,7 @@ export async function addChatMessage(
   nick: string,
   text: string,
   colors: Partial<ChatColors> & { replyTo?: { id: string; nick: string; text: string }; isAdmin?: boolean; ip?: string } = {}
-): Promise<{ ok: boolean; error?: string; persistent?: boolean }> {
+): Promise<{ ok: boolean; error?: string; persistent?: boolean; message?: ChatMessage }> {
   const validId = validateMatchId(matchId);
   if (!validId) return { ok: false, error: "Invalid match ID" };
 
@@ -385,7 +386,8 @@ export async function addChatMessage(
         messages.splice(0, messages.length - MAX_MESSAGES_PER_MATCH);
       }
       await saveMessagesToCache(validId, messages);
-      return { ok: true, persistent: true };
+      publishChatMessage(validId, msg);
+      return { ok: true, persistent: true, message: msg };
     } catch (error) {
       console.warn("[chat] MongoDB insert error, falling back to cache:", error);
       // Fall back to cache below
@@ -402,5 +404,6 @@ export async function addChatMessage(
 
   await saveMessagesToCache(validId, messages);
 
-  return { ok: true, persistent: false };
+  publishChatMessage(validId, msg);
+  return { ok: true, persistent: false, message: msg };
 }

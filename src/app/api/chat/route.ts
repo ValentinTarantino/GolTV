@@ -123,5 +123,5 @@ export async function POST(request: Request) {
   // next poll instead of waiting out the TTL.
   deleteSharedPlaylist(`chat:${matchId}:0`);
 
-  return Response.json({ ok: true, persistent: result.persistent });
+  return Response.json({ ok: true, persistent: result.persistent, message: result.message });
 }

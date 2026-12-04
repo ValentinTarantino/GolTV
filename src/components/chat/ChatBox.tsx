@@ -166,6 +166,25 @@ function ChatSession({ matchId }: ChatBoxProps) {
     }
   }, [matchId, t.chat.loadError, t.chat.storageUnavailable]);
 
+  // Live delivery: the SSE feed pushes new messages the moment any viewer
+  // posts them. The adaptive poll below stays as reconciliation (deletes,
+  // missed events while the socket was down) — dedupe by id makes overlap
+  // harmless.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+    const source = new EventSource(`/api/chat/stream?matchId=${encodeURIComponent(matchId)}`);
+    source.addEventListener("message", (event) => {
+      try {
+        const incoming = JSON.parse(event.data) as ChatMessage;
+        if (!incoming?.id) return;
+        lastActivityRef.current = Date.now();
+        setMessages(prev => prev.some(message => message.id === incoming.id) ? prev : [...prev, incoming]);
+      } catch { /* Ignore malformed events. */ }
+    });
+    // EventSource reconnects on its own; no manual retry needed.
+    return () => source.close();
+  }, [matchId]);
+
   useEffect(() => {
     // Reading is public; a nickname is required only when sending. The poll
     // self-schedules: 3s while the chat saw activity in the last minute,
@@ -355,6 +374,13 @@ function ChatSession({ matchId }: ChatBoxProps) {
       } else {
         setReplyingTo(null);
         lastActivityRef.current = Date.now();
+        // The POST returns the stored message: render it right away instead
+        // of waiting for the next poll. The poll dedupes by id, so the same
+        // message arriving again is a no-op.
+        const posted = data.message as ChatMessage | undefined;
+        if (posted?.id) {
+          setMessages(prev => prev.some(message => message.id === posted.id) ? prev : [...prev, posted]);
+        }
         await fetchMessages();
       }
     } catch {
