@@ -62,3 +62,8 @@ r2-cors.json
 /scan*.mjs
 /soak*.mjs
 /*.log
+
+# cypress run artifacts
+/cypress/screenshots/
+/cypress/videos/
+/cypress/downloads/

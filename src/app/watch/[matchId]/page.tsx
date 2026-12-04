@@ -4,7 +4,7 @@ import { useState, useEffect, use, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import RetryImage from "@/components/ui/RetryImage";
 import Link from "next/link";
-import { ArrowLeft, Tv } from "lucide-react";
+import { ArrowLeft, Maximize2, PictureInPicture2, Tv } from "lucide-react";
 import VideoPlayer from "@/components/player/VideoPlayer";
 import WatchTheater, { type WatchTheaterHandle } from "@/components/player/WatchTheater";
 import ChannelSelector from "@/components/player/ChannelSelector";
@@ -146,7 +146,7 @@ function WatchPageInner({
         </Link>
       </div>
 
-      <WatchTheater ref={theaterRef} title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
+      <WatchTheater ref={theaterRef} externalFullscreenEntry title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
         toolbarBadge={<><ViewerBadge matchId={matchId} active={live} /><SiteViewerBadge /></>}
         header={
           <div
@@ -186,6 +186,25 @@ function WatchPageInner({
 
           <div className="watch-theater-main animate-fade-in">
             <div data-theater-hide><NetworkNotice /></div>
+            <div data-theater-hide className="mb-3 flex items-center justify-start gap-2 sm:mb-4" id="watch-fullscreen-entry">
+              <button
+                type="button"
+                onClick={() => void theaterRef.current?.toggleFullscreen()}
+                className="inline-flex items-center gap-1.5 border-2 border-accent-primary bg-accent-primary px-3 py-2 text-[10px] font-black uppercase text-black shadow-btn transition-all hover:-translate-y-0.5 hover:border-white hover:bg-white sm:gap-2 sm:px-4 sm:text-xs"
+              >
+                <Maximize2 size={14} strokeWidth={3} />
+                {t.watch.fullscreenWithChat}
+              </button>
+              <button
+                type="button"
+                onClick={() => void theaterRef.current?.toggleVideoOnly()}
+                className="inline-flex items-center gap-1.5 border-2 border-white bg-black px-3 py-2 text-[10px] font-black uppercase text-white transition-all hover:-translate-y-0.5 hover:border-accent-primary hover:text-accent-primary sm:gap-2 sm:px-4 sm:text-xs"
+              >
+                <PictureInPicture2 size={14} strokeWidth={3} />
+                <span className="sm:hidden">{t.watch.fullscreenVideoShort}</span>
+                <span className="hidden sm:inline">{t.watch.fullscreenVideo}</span>
+              </button>
+            </div>
             <div data-theater-hide className="mb-3 flex flex-wrap gap-2" id="player-mode-selector">
               {/* Display numbers are independent of the existing provider IDs. */}
               {([
