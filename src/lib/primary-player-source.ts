@@ -239,13 +239,45 @@ async function buildChannels(
   return channels;
 }
 
+/**
+ * futbolvivo.tv plays latin-feed fixtures through the vivogoal embed, a
+ * frameable player page that resolves the same strm-api feed client-side.
+ * Our resolver cannot translate the feed's golygoals/tvf90 wrappers into
+ * HLS, so those channels stay dead iframes — expose the proven embed as an
+ * extra channel keyed by the feed match id.
+ */
+function vivogoalEmbedUrl(matchId: number): string {
+  return `https://vivogoal.space/latin/latin.html?p=latin&d=vivogoal.space&id=${matchId}&v=20260917a&ref=goltv.stream`;
+}
+
+async function findPrimaryMatch(home: string, away: string): Promise<FeedMatch | null> {
+  const matches = await listPrimaryMatches("latin");
+  return matches.find((m) =>
+    m?.sport === "futbol" &&
+    typeof m.home?.name === "string" && typeof m.away?.name === "string" &&
+    isMenFootballMatch(m.league ?? "", m.home.name, m.away.name) &&
+    matchTeamsPair(m.home.name, m.away.name, home, away)
+  ) ?? null;
+}
+
 export async function findPrimaryStreams(home: string, away: string): Promise<Channel[]> {
   const url = process.env.PRIMARY_PLAYER_AGENDA_URL?.trim();
   if (!url || !home || !away) return [];
   const config = feedConfig(url);
   try {
     const data = await getPrimaryFeedData("latin");
-    return await buildChannels(data, home, away, config);
+    // Copy: buildChannels memoises its array, so appending must not mutate it.
+    const channels = [...await buildChannels(data, home, away, config)];
+    const match = await findPrimaryMatch(home, away).catch(() => null);
+    if (match && typeof match.id === "number" && !channels.some((c) => c.url.includes("vivogoal.space"))) {
+      channels.push({
+        id: `vivogoal-${match.id}`,
+        name: "Vivogoal",
+        url: vivogoalEmbedUrl(match.id),
+        kind: "iframe",
+      });
+    }
+    return channels;
   } catch {
     console.warn("[primary-player] Source unavailable");
     return [];
