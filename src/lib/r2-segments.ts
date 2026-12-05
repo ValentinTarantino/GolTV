@@ -36,14 +36,15 @@ const MEDIA_CDN_BASE = (process.env.MEDIA_CDN_BASE ?? "").trim().replace(/\/+$/,
 const SEG_POPULATE_URL = (process.env.SEG_POPULATE_URL ?? "")
   .trim()
   .replace(/\/+$/, "");
-/** Same worker reached through the zone route: workers.dev direct gets
- * connect-timeouts from some datacenter egress IPs (Render), while the
- * goltv.stream route rides the normal zone pipeline. */
-const SEG_POPULATE_FALLBACK_URL = `${(
-  process.env.NEXT_PUBLIC_BASE_URL ?? "https://goltv.stream"
+/** Worker entrypoint. The zone routes (goltv.stream/api/*) stopped firing
+ * when the apex went DNS-only, so populate/seg-relay go through workers.dev
+ * — same worker, same billing, unaffected by the zone's streaming review. */
+const SEG_WORKER_BASE = (
+  process.env.SEG_WORKER_BASE ?? "https://goltv-seg-relay.zaheil444.workers.dev"
 )
   .trim()
-  .replace(/\/+$/, "")}/api/populate`;
+  .replace(/\/+$/, "");
+const SEG_POPULATE_FALLBACK_URL = `${SEG_WORKER_BASE}/api/populate`;
 
 /**
  * True when R2 segment delivery is enabled. Both variables are required:
@@ -132,15 +133,13 @@ export function resolveDeferredSegmentUrls(
 }
 
 /**
- * Absolute worker segment-relay URL used as the deferred fallback. Going
- * through the zone route (goltv.stream/api/hls/seg) instead of workers.dev
- * keeps browser and datacenter fetches on the normal pipeline; the worker
- * serves the segment from upstream or R2 with Cloudflare edge bandwidth.
+ * Absolute worker segment-relay URL used as the deferred fallback. The zone
+ * route is gone (apex is DNS-only now), so this goes through workers.dev —
+ * the worker serves the segment from upstream or R2 with Cloudflare edge
+ * bandwidth either way.
  */
 export function workerSegFallbackUrl(token: string, kind = "lpf"): string {
-  const base = (process.env.NEXT_PUBLIC_BASE_URL ?? "https://goltv.stream")
-    .trim()
-    .replace(/\/+$/, "");
+  const base = SEG_WORKER_BASE;
   // Non-lpf kinds (embed-playlist segments) tell the worker which R2 key
   // namespace and host policy apply; lpf keeps the original URL shape.
   const kindParam = kind === "lpf" ? "" : `&k=${encodeURIComponent(kind)}`;
