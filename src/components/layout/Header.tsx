@@ -92,6 +92,7 @@ export default function Header() {
                 className="absolute inset-x-0 -bottom-1 h-[3px] sm:h-1 origin-left scale-x-0 bg-accent-primary transition-transform duration-300 ease-out group-hover:scale-x-100 motion-reduce:transition-none"
               />
             </span>
+            <span aria-hidden className="ml-1 inline-block translate-y-[2px] text-lg leading-none sm:ml-1.5 sm:text-2xl sm:translate-y-[4px] xl:text-3xl xl:translate-y-[5px]">🎄</span>
           </Link>
 
           {/* Desktop: Search + Leagues + Language */}

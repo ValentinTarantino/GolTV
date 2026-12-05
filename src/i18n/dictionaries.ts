@@ -295,6 +295,8 @@ export const dictionaries = {
       utcOffset: "HUSO HORARIO",
       moreSports: "MÁS DEPORTES",
       ticker: [
+        "🎄 FELIZ NAVIDAD",
+        "✨ TEMPORADA NAVIDEÑA EN GOLTV ✨",
         "TRANSMISIONES EN VIVO",
         "SEÑALES HD SIN CORTES",
         "FÚTBOL LIBRE Y DIRECTO",
@@ -809,6 +811,8 @@ export const dictionaries = {
       utcOffset: "UTC OFFSET",
       moreSports: "MORE SPORTS",
       ticker: [
+        "🎄 MERRY CHRISTMAS",
+        "✨ HOLIDAY SEASON AT GOLTV ✨",
         "LIVE STREAMING",
         "HD SIGNALS WITHOUT INTERRUPTIONS",
         "FREE AND DIRECT FOOTBALL",

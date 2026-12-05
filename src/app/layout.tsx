@@ -8,6 +8,7 @@ import BanGate from "@/components/BanGate";
 import DevToolsGuard from "@/components/DevToolsGuard";
 import ViewerIdentity from "@/components/ViewerIdentity";
 import OnlineCounter from "@/components/OnlineCounter";
+import Snowfall from "@/components/Snowfall";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { TimeZoneProvider } from "@/contexts/TimeZoneContext";
 
@@ -173,6 +174,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <main className="flex-1">{children}</main>
             <Footer />
             <OnlineCounter />
+        <Snowfall />
           </TimeZoneProvider>
         </LanguageProvider>
       </body>

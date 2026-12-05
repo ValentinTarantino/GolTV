@@ -385,8 +385,6 @@ const PL_EXCLUDED_LEAGUES = [
   "liga mx femenil",
   "liga de expansión mx",
   "liga de expansion mx",
-  "división profesional",
-  "division profesional",
   "serie a panama",
   "liga panama",
   "sports",
@@ -699,8 +697,9 @@ function containsNonFootballSignal(value?: string): boolean {
     "nba",
     "nfl",
     "mlb",
-    "sports",
-    "sport",
+    // "sport"/"sports" stay out: they already exclude league *labels* via
+    // PL_EXCLUDED_LEAGUES, and as free tokens they kill real football clubs
+    // like Sport Huancayo / Sport Boys (Peruvian Liga 1).
     "basketball",
     "baseball",
     "american football",
@@ -814,13 +813,28 @@ export function matchPlLeague(plLeagueName: string, homeTeam?: string, awayTeam?
     if (isEcuadorMatch && ["serie a", "serie a ecuador", "liga pro", "liga pro ecuador"].includes(normalized)) {
       return SUPPORTED_LEAGUES.find((league) => league.id === 57) ?? null;
     }
-    if (isEcuadorMatch) return null;
+    // Veto only for foreign *domestic* labels: "Bundesliga" + an Ecuadorian
+    // club is a provider mislabel and must drop. Country labels, cups and
+    // continental competitions are exempt — Ecuadorian clubs legitimately
+    // play there (Libertad's Paraguay/CONMEBOL fixtures were dying here).
+    const ECUADOR_CLUB_OK =
+      /paraguay|uruguay|uruguaya|chile|argentin|bolivia|colombia|peru|brasil|brazil|venezuel|panama|honduras|salvador|guatemala|costa rica|mexico|japan|korea|china|saudi|qatar|conmebol|concacaf|uefa|fifa|copa|champions|libertadores|sudamericana|mundial|olympic|nations league|club world/.test(normalized)
+      || ["liga de primera", "primera division", "primera division profesional", "copa de primera"].some((l) => normalized.includes(l))
+      || normalized.includes("division profesional");
+    if (isEcuadorMatch && !ECUADOR_CLUB_OK) return null;
   }
 
   // Reject any match where teams are Saudi Pro League clubs — they must never appear under Argentine Liga Profesional
   if (homeTeam || awayTeam) {
     const isSaudiMatch = SAUDI_PRO_LEAGUE_TEAMS.some((team) => teamNameAppearsInFixture(normalizeText(team), combinedTeams));
     if (isSaudiMatch) return null;
+  }
+
+  // A league label naming Uruguay belongs to Liga AUF (268); the cup keeps
+  // its own id via the map below. Checked before the ambiguous-tier block,
+  // whose substring club matching misreads "Nacional" as Paraguayan.
+  if ((normalized.includes("uruguay") || normalized.includes("uruguaya")) && !normalized.includes("copa")) {
+    return SUPPORTED_LEAGUES.find((l) => l.id === 268) ?? null;
   }
 
   // If league name is ambiguous like "primera division", check teams to disambiguate
@@ -884,6 +898,17 @@ export function matchPlLeague(plLeagueName: string, homeTeam?: string, awayTeam?
   const leagueId = PL_LEAGUE_MAP[normalized];
   if (leagueId) {
     return relocateFromArgentina(SUPPORTED_LEAGUES.find((l) => l.id === leagueId) ?? null);
+  }
+
+  // "División Profesional" is the Paraguayan top flight's official name and
+  // sources emit it bare; only Paraguayan clubs get the 255 card. Every
+  // other country's use of the same generic label resolves to null here —
+  // and returning early also stops the fuzzy map loop below from stealing
+  // it into "primera division profesional de uruguay" (268).
+  if (normalized.includes("division profesional")) {
+    return hasParaguayClub
+      ? SUPPORTED_LEAGUES.find((l) => l.id === 255) ?? null
+      : null;
   }
 
   // Sort keys by length descending to match longer, more specific names first (e.g. "supercopa argentina" before "copa argentina")

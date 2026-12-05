@@ -203,7 +203,7 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
   useImperativeHandle(ref, () => ({ toggleFullscreen, toggleVideoOnly }), [toggleFullscreen, toggleVideoOnly]);
 
   return (
-    <div ref={container} className="watch-theater" data-expanded={expanded} data-video-only={videoOnly} data-chat-visible={chatVisible}
+    <div ref={container} className="watch-theater" data-expanded={expanded} data-video-only={videoOnly} data-chat-visible={chatVisible} data-snow-exclude
       data-chat-input-focused={chatInputFocused} data-fullscreen-enabled={fullscreenEnabled}>
       <div className="watch-theater-body grid gap-4 sm:gap-5">
       <div className="watch-theater-header" data-theater-hide>{header}</div>
