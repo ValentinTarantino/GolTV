@@ -177,6 +177,7 @@ export default function BoxeoPage() {
         <div className="flex flex-col gap-5">
           <div
             ref={stageRef}
+            data-snow-exclude
             className={`grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] ${isFullscreen ? "bg-neutral-950 p-3" : ""}`}
           >
             <div className="flex min-w-0 flex-col gap-4">
