@@ -51,11 +51,15 @@ export function isMongoConfigured(): boolean {
 
 function connect(uri: string): CachedClient {
   const client = new MongoClient(uri, {
-    maxPoolSize: 5,
-    minPoolSize: 0,
+    // 5 connections saturated under ~150 req/s of chat/presence/viewer
+    // traffic: ops queued for minutes and chat inserts published late.
+    // Atlas M0 allows far more; MONGO_MAX_POOL_SIZE overrides if needed.
+    maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE) || 25,
+    minPoolSize: 2,
     serverSelectionTimeoutMS: 10000, // Increased for better reliability
     connectTimeoutMS: 10000,
     socketTimeoutMS: 10000,
+    waitQueueTimeoutMS: 15000,
     retryWrites: true,
     retryReads: true,
     appName: "goltv-libre",
