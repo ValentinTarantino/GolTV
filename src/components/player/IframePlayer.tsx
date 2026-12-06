@@ -16,12 +16,8 @@ export default function IframePlayer(props: IframePlayerProps) {
 }
 
 function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const isPrimaryFeed = channel?.provider === "primary-feed";
-  // Player 1 plays through the bare-frame route, so its iframe is one of our
-  // own documents: no provider chrome and no brutalist border around it. The
-  // channel list stays outside this component and is unaffected.
-  const borderless = channel?.provider === "secondary-feed";
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [showTip, setShowTip] = useState(true);
@@ -33,21 +29,11 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
   // and some providers then reject. Only the two legacy exceptions need the
   // compatibility proxy.
   const getProxyUrl = (originalUrl: string) => {
-    // Already an internal route (/api/frame, /api/proxy, /api/secondary,
-    // /api/combat/frame, /p4): the provider URL was sealed server-side, so
-    // there is nothing left to wrap — and wrapping it again would break.
+    // Already an internal route (/api/frame, /api/proxy, /api/combat/frame,
+    // /p4): the provider URL was sealed server-side, so there is nothing left
+    // to wrap — and wrapping it again would break.
     if (originalUrl.startsWith("/api/") || originalUrl.startsWith("/p4/")) {
-      // Sealed secondary channels still want the visitor's language.
-      if (originalUrl.startsWith("/api/secondary") && !originalUrl.includes("lang=")) {
-        return `${originalUrl}&lang=${language}`;
-      }
       return originalUrl;
-    }
-    // Player 1 publishes *scraped* channel pages. Serving those directly shows
-    // the scraper's white shell around the stream, so they go through the
-    // bare-frame route: black document + deepest player only.
-    if (channel?.provider === "secondary-feed") {
-      return `/api/secondary?u=${encodeURIComponent(originalUrl)}&lang=${language}`;
     }
     // Already same-origin through the combat frame proxy — wrapping it again
     // in /api/proxy would fetch a relative path as a URL and break the frame.
@@ -125,7 +111,7 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
         </div>
       )}
       {!isPrimaryFeed && (
-        <div className={`relative w-full aspect-video bg-black overflow-hidden${borderless ? "" : " border-4 border-white player-plate"}`}>
+        <div className="relative w-full aspect-video bg-black overflow-hidden border-4 border-white player-plate">
         {!isPrimaryFeed && isLoading && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60 z-10">
             <div className="flex flex-col items-center gap-3">

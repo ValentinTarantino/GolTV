@@ -124,13 +124,6 @@ export function publicChannels(channels: Channel[] | undefined): Channel[] | und
   if (!channels?.length) return channels;
   return channels.map((channel) => {
     if (channel.kind !== "iframe") return channel;
-    if (channel.provider === "secondary-feed" && /^https?:\/\//i.test(channel.url)) {
-      try {
-        return { ...channel, url: `/api/secondary?t=${sealLpfUrl(channel.url)}` };
-      } catch {
-        return channel;
-      }
-    }
     // Player-five embeds are fragile third-party players: any hop through our
     // relay routes (302 or JS navigation) gets flagged by their anti-leech
     // checks and kills fullscreen. They load the provider URL directly, the

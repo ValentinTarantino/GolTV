@@ -2,7 +2,6 @@ import { canonicalTeamForDedup, fixtureTeamPair, isPlaceholderTeam } from "@/lib
 import { cleanAgendaText, cleanAgendaTeamName } from "@/lib/agenda-text";
 import { NextRequest } from "next/server";
 import { fetchAgenda } from "@/lib/agenda-source";
-import { fetchSecondaryAgenda, findSecondaryStreams } from "@/lib/secondary-source";
 import { fetchEventAgenda } from "@/lib/event-source";
 import { fetchPlayerFiveAgenda, findPlayerFiveStreams } from "@/lib/player-five-source";
 import { findGridStreams } from "@/lib/grid-source";
@@ -319,9 +318,8 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
   // caches, so a timed-out fetch still warms them for the next poll.
   const sportplusScoresPromise = listSportplusScores().catch(() => [] as SportplusScoreEvent[]);
   const leagueOrderPromise = loadLeagueOrder().catch(() => [] as number[]);
-  const [flAgenda, secondaryAgenda, eventAgenda, playerFiveAgenda] = await Promise.all([
+  const [flAgenda, eventAgenda, playerFiveAgenda] = await Promise.all([
     withAgendaTimeout(fetchAgenda()),
-    withAgendaTimeout(fetchSecondaryAgenda()),
     withAgendaTimeout(fetchEventAgenda()),
     withAgendaTimeout(fetchPlayerFiveAgenda()),
   ]);
@@ -331,7 +329,6 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
   // slugs remain playback locators, never the identity of a football fixture.
   const agenda = [
     ...flAgenda.map((entry) => ({ ...entry, dateInferred: false, fixtureStatus: undefined, hasStreams: entry.embeds.length > 0 })),
-    ...secondaryAgenda.map((entry) => ({ ...entry, embeds: undefined, hasStreams: entry.sources.length > 0 })),
     ...eventAgenda.map((entry) => ({ ...entry, embeds: undefined, dateInferred: false, fixtureStatus: undefined, hasStreams: entry.sources.length > 0 })),
     ...playerFiveAgenda.map((entry) => ({ ...entry, embeds: undefined, dateInferred: false, fixtureStatus: undefined, preferredPlayer: "5" as const })),
   ];
@@ -375,7 +372,7 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
     // celebrations and post-match coverage continue, and the
     // recent-finished store below keeps the card visible even after the
     // providers drop it from their agenda.
-    if (status === "PST" || status === "CANC") continue;
+    if ((status as string) === "PST" || (status as string) === "CANC") continue;
 
     const id = hashSlug(entry.slug);
     const duplicateIndex = findDuplicateFixture(seenMatches, kickoffFixtures, entry.dateISO, league.id, entry.homeTeam, entry.awayTeam, id, matches.length);
@@ -655,7 +652,6 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
             () => findPlayerSixStreams(home, away),
             () => findLpfStreams(home, away),
             () => findPlayerFiveStreams(home, away),
-            () => findSecondaryStreams(home, away),
             () => findGridStreams(home, away),
           ];
           for (const load of loaders) {

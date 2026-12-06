@@ -1,5 +1,4 @@
 import { fetchAgenda } from "./agenda-source";
-import { fetchSecondaryAgenda } from "./secondary-source";
 import { fetchEventAgenda } from "./event-source";
 import { fetchPlayerFiveAgenda } from "./player-five-source";
 import { cleanAgendaTeamName, cleanAgendaText } from "./agenda-text";
@@ -89,16 +88,14 @@ export async function findAgendaFixtureById(id: number): Promise<AgendaFixtureCo
       return [];
     }
   };
-  const [flAgenda, secondaryAgenda, eventAgenda, playerFiveAgenda] = await Promise.all([
+  const [flAgenda, eventAgenda, playerFiveAgenda] = await Promise.all([
     agendaOrEmpty(fetchAgenda),
-    agendaOrEmpty(fetchSecondaryAgenda),
     agendaOrEmpty(fetchEventAgenda),
     agendaOrEmpty(fetchPlayerFiveAgenda),
   ]);
 
   const classified: AgendaEntry[] = [
     ...flAgenda,
-    ...secondaryAgenda,
     ...eventAgenda,
   ];
   for (const raw of classified) {

@@ -5,10 +5,6 @@ jest.mock("@/lib/agenda-source", () => ({
   fetchAgenda: jest.fn(),
 }));
 
-jest.mock("@/lib/secondary-source", () => ({
-  fetchSecondaryAgenda: jest.fn(),
-}));
-
 jest.mock("@/lib/event-source", () => ({
   fetchEventAgenda: jest.fn(),
 }));
@@ -44,7 +40,6 @@ jest.mock("@/lib/image-cache", () => ({
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/matches/route";
 import { fetchAgenda } from "@/lib/agenda-source";
-import { fetchSecondaryAgenda } from "@/lib/secondary-source";
 import { fetchEventAgenda } from "@/lib/event-source";
 import { fetchPlayerFiveAgenda } from "@/lib/player-five-source";
 import { loadLeagueOrder } from "@/lib/league-order";
@@ -110,12 +105,11 @@ describe("/api/matches", () => {
   it.each(["París Saint-Germain", "Paris SG", "Paris Saint Germain FC"])("merges Villarreal–PSG with the Champions provider variant %s", async (awayTeam) => {
     const primary = flMatch({ homeTeam: "Villarreal", awayTeam: "PSG", league: "Champions League", slug: "villarreal-vs-psg" });
     (fetchAgenda as jest.Mock).mockResolvedValue([primary]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([{
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([{
       homeTeam: "Villarreal CF", awayTeam, league: "Champions League",
       slug: "other-provider-slug", dateISO: primary.dateISO, dateInferred: false,
-      sources: [{ id: "secondary", name: "Signal" }],
+      sources: [{ id: "event", name: "Signal" }],
     }]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
     const { matches } = await (await GET(makeRequest())).json();
     expect(matches).toHaveLength(1);
     expect(matches[0]).toMatchObject({ league: { id: 2 }, homeTeam: { name: "Villarreal" }, awayTeam: { name: "PSG" }, _eventSources: primary.embeds });
@@ -123,12 +117,11 @@ describe("/api/matches", () => {
   it("merges Porto-Napoli when Champions feeds use Oporto and N\u00e1poles", async () => {
     const primary = flMatch({ homeTeam: "Porto", awayTeam: "Napoli", league: "Champions League", slug: "porto-napoli" });
     (fetchAgenda as jest.Mock).mockResolvedValue([primary]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([{
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([{
       homeTeam: "Oporto", awayTeam: "N\u00e1poles", league: "Champions League",
       slug: "oporto-napoles", dateISO: primary.dateISO, dateInferred: false,
-      sources: [{ id: "secondary", name: "Signal" }],
+      sources: [{ id: "event", name: "Signal" }],
     }]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
 
     const { matches } = await (await GET(makeRequest())).json();
 
@@ -138,12 +131,11 @@ describe("/api/matches", () => {
   it("merges Europa League feeds that use Olympiakos Piraeus or Olympiacos", async () => {
     const primary = flMatch({ homeTeam: "Rennes", awayTeam: "Olympiakos Piraeus", league: "Europa League", slug: "rennes-olympiakos" });
     (fetchAgenda as jest.Mock).mockResolvedValue([primary]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([{
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([{
       homeTeam: "Rennes", awayTeam: "Olympiacos", league: "Europa League",
       slug: "rennes-olympiacos", dateISO: primary.dateISO, dateInferred: false,
-      sources: [{ id: "secondary", name: "Signal" }],
+      sources: [{ id: "event", name: "Signal" }],
     }]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
 
     const { matches } = await (await GET(makeRequest())).json();
 
@@ -152,7 +144,6 @@ describe("/api/matches", () => {
   });
   it("adds Primera Nacional from player five and selects its player on opening", async () => {
     (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([]);
     (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
     const fixture = { homeTeam: "Quilmes", awayTeam: "Chacarita", league: "Primera Nacional",
       dateISO: new Date().toISOString(), slug: "player-five-test", hasStreams: true };
@@ -181,7 +172,6 @@ describe("/api/matches", () => {
       dateISO: originals[index].dateISO, sources: [{ id: "1", name: "Channel" }],
     }));
     (fetchAgenda as jest.Mock).mockResolvedValue(primaryAvailable ? originals : []);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([]);
     (fetchEventAgenda as jest.Mock).mockResolvedValue([
       ...originals.map((entry) => ({ ...entry, sources: [{ id: "1", name: "Channel" }] })),
       ...variants,
@@ -220,8 +210,8 @@ describe("/api/matches", () => {
       flMatch({ homeTeam: "Talleres", awayTeam: "Belgrano", dateISO: "2026-10-30T21:00:00-03:00" }),
     ];
     try {
-      for (const source of [fetchAgenda, fetchSecondaryAgenda, fetchEventAgenda]) {
-        for (const mock of [fetchAgenda, fetchSecondaryAgenda, fetchEventAgenda]) {
+      for (const source of [fetchAgenda, fetchEventAgenda]) {
+        for (const mock of [fetchAgenda, fetchEventAgenda]) {
           (mock as jest.Mock).mockResolvedValue([]);
         }
         (source as jest.Mock).mockResolvedValue(entries.map((entry) => ({
@@ -238,15 +228,6 @@ describe("/api/matches", () => {
     }
   });
 
-  it("does not republish undated secondary events as today's fixtures", async () => {
-    (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([{
-      ...flMatch(), dateInferred: true, sources: [{ id: "1", name: "Canal" }],
-    }]);
-    const response = await GET(makeRequest(todayISO()));
-    expect((await response.json()).matches).toEqual([]);
-  });
-
   it.each([false, true])("includes confirmed Miami MLS fixture once when other agendas are available: %s", async (otherAvailable) => {
     jest.setSystemTime(new Date("2026-11-01T22:00:00-03:00"));
     const entry = {
@@ -254,13 +235,15 @@ describe("/api/matches", () => {
       slug: "inter-miami-cf-vs-new-england-revolution", dateISO: "2026-11-02T00:00Z",
       dateInferred: false, fixtureStatus: "LIVE", sources: [{ id: "https://agenda.test/bein.php", name: "bein" }],
     };
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([entry]);
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
+      entry,
+      ...(otherAvailable ? [{ ...entry, homeTeam: "New England", awayTeam: "Inter Miami" }] : []),
+    ]);
     if (otherAvailable) {
       (fetchAgenda as jest.Mock).mockResolvedValue([flMatch({
         homeTeam: "New England", awayTeam: "Inter Miami", league: "MLS", dateISO: entry.dateISO,
         slug: "new-england-vs-inter-miami",
       })]);
-      (fetchEventAgenda as jest.Mock).mockResolvedValue([{ ...entry, homeTeam: "New England", awayTeam: "Inter Miami" }]);
     }
     const { matches } = await (await GET(makeRequest())).json();
     expect(matches).toHaveLength(1);
@@ -268,36 +251,6 @@ describe("/api/matches", () => {
     expect(matches[0].timestamp).toBe(Date.parse(entry.dateISO) / 1000);
     expect(matches[0].channels).toEqual([]);
     expect(matches[0].homeTeam.name).toBe(otherAvailable ? "New England" : "New England Revolution");
-  });
-
-  it.each(["PST", "CANC"])("does not advertise a confirmed %s MLS fixture as live", async (fixtureStatus) => {
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([{
-      ...flMatch({ homeTeam: "New England", awayTeam: "Inter Miami", league: "MLS" }),
-      dateInferred: false, fixtureStatus, sources: [{ id: "1", name: "Channel" }],
-    }]);
-    expect((await (await GET(makeRequest())).json()).matches).toEqual([]);
-  });
-
-  it.each([false, true])("keeps Miami's confirmed final listed for the celebration window, including primary duplicate: %s", async (primaryAvailable) => {
-    jest.setSystemTime(new Date("2026-11-01T23:20:00-03:00"));
-    const entry = {
-      homeTeam: "New England Revolution", awayTeam: "Inter Miami CF", league: "MLS",
-      dateISO: "2026-11-02T00:00Z", slug: "inter-miami-cf-vs-new-england-revolution",
-      dateInferred: false, fixtureStatus: "FT", sources: [{ id: "1", name: "Channel" }],
-    };
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([entry]);
-    if (primaryAvailable) (fetchAgenda as jest.Mock).mockResolvedValue([flMatch({
-      homeTeam: "New England", awayTeam: "Inter Miami", league: "MLS", dateISO: entry.dateISO,
-    })]);
-    const first = (await (await GET(makeRequest())).json()).matches;
-    expect(first).toHaveLength(1);
-    expect(first[0].status.short).toBe("FT");
-    // Still listed later the same night — finished fixtures stay for the
-    // celebration grace window instead of vanishing at the whistle.
-    jest.setSystemTime(new Date("2026-11-01T23:59:00-03:00"));
-    const second = (await (await GET(makeRequest())).json()).matches;
-    expect(second).toHaveLength(1);
-    expect(second[0].status.short).toBe("FT");
   });
 
   beforeEach(async () => {
@@ -311,7 +264,6 @@ describe("/api/matches", () => {
     // FT cards saved by one test leak into every later response.
     await deleteCache("matches:finished-recent:v1");
     (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([]);
     (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
   });
 
@@ -338,7 +290,6 @@ describe("/api/matches", () => {
     }));
     if (mode === "all-sources") {
       (fetchAgenda as jest.Mock).mockResolvedValue(first);
-      (fetchSecondaryAgenda as jest.Mock).mockResolvedValue(second);
     }
     (fetchEventAgenda as jest.Mock).mockResolvedValue([
       ...first.map((entry) => ({ ...entry, sources: [{ id: "e2", name: "Channel" }] })), ...second,
@@ -451,7 +402,7 @@ describe("/api/matches", () => {
       flMatch({ league: "Liga Profesional", homeTeam: "Boca Juniors", awayTeam: "River Plate", slug: "boca-river-men" }),
       flMatch({ league: "Amistosos", homeTeam: "Brazil W", awayTeam: "USA W", slug: "brazil-usa-women" }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({ league: "Women's Super League", homeTeam: "Arsenal", awayTeam: "Chelsea", slug: "arsenal-chelsea-women" }),
       secMatch({ league: "Copa Argentina", homeTeam: "Platense Women", awayTeam: "Estudiantes LP", slug: "platense-estudiantes-women" }),
     ]);
@@ -525,7 +476,7 @@ describe("/api/matches", () => {
         dateISO: kickoff, slug: "junior-cucuta-deportivo",
       }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({
         homeTeam: "Junior", awayTeam: "C\u00facuta", league: "Liga BetPlay",
         dateISO: kickoff, slug: "junior-cucuta",
@@ -559,18 +510,16 @@ describe("/api/matches", () => {
     ]);
   });
 
-  it("deduplicates spelling variants contributed by all three agenda sources", async () => {
+  it("deduplicates spelling variants contributed by every agenda source", async () => {
     const date = todayISO();
     const kickoff = `${date}T15:00:00-03:00`;
     (fetchAgenda as jest.Mock).mockResolvedValue([
       flMatch({ homeTeam: "Los Chankas", awayTeam: "Cusco", league: "Liga 1", dateISO: kickoff, slug: "chankas-cusco" }),
       flMatch({ homeTeam: "UB Lebrijana", awayTeam: "Getafe", league: "LaLiga", dateISO: `${date}T16:00:00-03:00`, slug: "ub-lebrijana-getafe" }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({ homeTeam: "Los Chankas", awayTeam: "Cusco FC", league: "Liga 1", dateISO: kickoff }),
       secMatch({ homeTeam: "Lebrijana", awayTeam: "Getafe", league: "LaLiga", dateISO: `${date}T16:00:00-03:00` }),
-    ]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       {
         slug: "los-chankas-vs-cusco-fc",
         homeTeam: "Los Chankas",
@@ -605,10 +554,8 @@ describe("/api/matches", () => {
     (fetchAgenda as jest.Mock).mockResolvedValue([
       flMatch({ homeTeam: "AE Prat", awayTeam: "Athletic Club", league: "LaLiga", dateISO: kickoff, slug: "ae-prat-athletic" }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
-      secMatch({ homeTeam: "Prat", awayTeam: "Athletic Club", league: "LaLiga", dateISO: kickoff }),
-    ]);
     (fetchEventAgenda as jest.Mock).mockResolvedValue([
+      secMatch({ homeTeam: "Prat", awayTeam: "Athletic Club", league: "LaLiga", dateISO: kickoff }),
       {
         slug: "prat-vs-athletic-club",
         homeTeam: "Prat",
@@ -797,8 +744,7 @@ describe("/api/matches", () => {
       sources: [{ id: "secondary", name: "Signal" }],
     };
     (fetchAgenda as jest.Mock).mockResolvedValue([mislabeled]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([labeled]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([labeled]);
     // Kickoff 21:00 ART = 2026-11-05T00:00Z -> same Argentine day.
     (loadEspnScoreboards as jest.Mock).mockResolvedValue(new Map([
       ["esp.1", []],
@@ -818,27 +764,6 @@ describe("/api/matches", () => {
     expect(girona).toHaveLength(1);
     expect(girona[0].score).toEqual({ home: 1, away: 2 });
     expect(girona[0].status.short).toBe("2H");
-  });
-
-  it("drops a played match that the agenda lists again", async () => {
-    jest.setSystemTime(new Date("2026-11-04T22:30:00-03:00"));
-    const day = "2026-11-04";
-    const finished = {
-      homeTeam: "Estudiantes", awayTeam: "Talleres", league: "Liga Profesional",
-      slug: "estudiantes-vs-talleres", dateISO: `${day}T20:00:00-03:00`,
-      dateInferred: false, fixtureStatus: "FT" as const,
-      sources: [{ id: "s1", name: "Signal" }],
-    };
-    (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([finished]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchPlayerFiveAgenda as jest.Mock).mockResolvedValue([]);
-    (loadEspnScoreboards as jest.Mock).mockResolvedValue(new Map());
-
-    // Confirmed final: stays listed as FT for the celebration window.
-    const { matches } = await (await GET(makeRequest(day))).json();
-    expect(matches).toHaveLength(1);
-    expect(matches[0].status.short).toBe("FT");
   });
 
   it("returns empty array when agenda is empty", async () => {
@@ -911,26 +836,11 @@ describe("/api/matches", () => {
     };
   }
 
-  it("secondary fixture adds matches the primary is missing", async () => {
-    (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([secMatch()]);
-
-    const req = makeRequest(todayISO());
-    const res = await GET(req);
-    const data = await res.json();
-
-    expect(data.matches).toHaveLength(1);
-    expect(data.matches[0].homeTeam.name).toBe("Platense");
-    expect(data.matches[0].league.name).toBe("Copa Argentina");
-    expect(data.matches[0]).toHaveProperty("_eventSlug");
-    expect(data.matches[0]).not.toHaveProperty("_eventSources");
-  });
-
-  it("primary wins: secondary duplicate is ignored", async () => {
+  it("primary wins: event-agenda duplicate is ignored", async () => {
     (fetchAgenda as jest.Mock).mockResolvedValue([
       flMatch({ homeTeam: "Platense", awayTeam: "Estudiantes LP", league: "Copa Argentina" }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({ homeTeam: "Platense", awayTeam: "Estudiantes LP" }),
     ]);
 
@@ -946,7 +856,6 @@ describe("/api/matches", () => {
   it("adds MLS fixtures from the event agenda and keeps duplicate fixtures once", async () => {
     const date = todayISO();
     (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([]);
     (fetchEventAgenda as jest.Mock).mockResolvedValue([
       {
         slug: "los-angeles-fc-vs-la-galaxy",
@@ -978,15 +887,13 @@ describe("/api/matches", () => {
         slug: "new-york-rb-vs-new-england",
       }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({
         homeTeam: "LAFC",
         awayTeam: "LA Galaxy",
         league: "USA - Major League Soccer 2026",
         dateISO: `${date}T20:00:00-03:00`,
       }),
-    ]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       {
         slug: "inter-miami-vs-atlanta-united",
         homeTeam: "Inter Miami",
@@ -1147,10 +1054,8 @@ describe("/api/matches", () => {
       flMatch({ homeTeam: "San Lorenzo", awayTeam: "Huracán", dateISO: argISO(new Date(now - 30 * 60_000)) }),
       flMatch({ homeTeam: "Vélez", awayTeam: "Lanús", dateISO: argISO(new Date(now + 2 * 3600_000)) }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
-      secMatch({ homeTeam: "Talleres", awayTeam: "Belgrano", dateISO: argISO(new Date(now - 7 * 3600_000)) }),
-    ]);
     (fetchEventAgenda as jest.Mock).mockResolvedValue([
+      secMatch({ homeTeam: "Talleres", awayTeam: "Belgrano", dateISO: argISO(new Date(now - 7 * 3600_000)) }),
       {
         slug: "newells-old-boys-vs-rosario-central",
         homeTeam: "Newell's Old Boys",
@@ -1176,7 +1081,7 @@ describe("/api/matches", () => {
     expect(ft.status.short).toBe("FT");
   });
 
-  it("includes MLS and ignores the same fixture from the secondary agenda", async () => {
+  it("includes MLS and ignores the same fixture from the event agenda", async () => {
     const date = todayISO();
     (fetchAgenda as jest.Mock).mockResolvedValue([
       flMatch({
@@ -1186,7 +1091,7 @@ describe("/api/matches", () => {
         dateISO: `${date}T23:30:00.000-03:00`,
       }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({
         homeTeam: "Atlanta United",
         awayTeam: "Inter Miami",
@@ -1206,7 +1111,7 @@ describe("/api/matches", () => {
   it("deduplicates the same Ecuador match across league labels and date formats", async () => {
     const date = todayISO();
     const primaryDate = `${date}T21:00:00.000Z`;
-    const secondaryDate = `${date}T18:00:00.000-03:00`;
+    const eventDate = `${date}T18:00:00.000-03:00`;
     (fetchAgenda as jest.Mock).mockResolvedValue([
       flMatch({
         homeTeam: "Barcelona SC",
@@ -1215,12 +1120,12 @@ describe("/api/matches", () => {
         dateISO: primaryDate,
       }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({
         homeTeam: "Barcelona SC",
         awayTeam: "LDU Quito",
         league: "Serie A Ecuador",
-        dateISO: secondaryDate,
+        dateISO: eventDate,
       }),
     ]);
 
@@ -1232,7 +1137,7 @@ describe("/api/matches", () => {
     expect(data.matches[0]).toHaveProperty("_eventSources");
   });
 
-  it("deduplicates club-name variants across all three agendas", async () => {
+  it("deduplicates club-name variants across every agenda", async () => {
     const date = todayISO();
     (fetchAgenda as jest.Mock).mockResolvedValue([
       flMatch({
@@ -1250,7 +1155,7 @@ describe("/api/matches", () => {
         slug: "atletico-nacional-medellin",
       }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({
         homeTeam: "Nacional",
         awayTeam: "Liverpool M.",
@@ -1263,8 +1168,6 @@ describe("/api/matches", () => {
         league: "Liga BetPlay",
         dateISO: `${date}T20:10:00-03:00`,
       }),
-    ]);
-    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       {
         slug: "nacional-liverpool-montevideo",
         homeTeam: "Club Nacional de Football",
@@ -1309,7 +1212,7 @@ describe("/api/matches", () => {
         dateISO: `${date}T21:00:00-03:00`,
       }),
     ]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
+    (fetchEventAgenda as jest.Mock).mockResolvedValue([
       secMatch({
         homeTeam: "Alianza Valledupar",
         awayTeam: "Internacional de Bogotá",
@@ -1382,32 +1285,6 @@ describe("/api/matches", () => {
 
     expect(data.matches).toHaveLength(1);
     expect(data.matches[0].league.id).toBe(78);
-  });
-
-  it("skips secondary matches with unrecognized league", async () => {
-    (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([
-      secMatch({ league: "Superliga de Irlanda del Norte" }),
-    ]);
-
-    const req = makeRequest(todayISO());
-    const res = await GET(req);
-    const data = await res.json();
-
-    expect(data.matches).toHaveLength(0);
-  });
-
-  it("skips secondary matches outside the requested date", async () => {
-    const yesterday = new Date(Date.now() - 86400000).toISOString();
-
-    (fetchAgenda as jest.Mock).mockResolvedValue([]);
-    (fetchSecondaryAgenda as jest.Mock).mockResolvedValue([secMatch({ dateISO: yesterday })]);
-
-    const req = makeRequest(todayISO());
-    const res = await GET(req);
-    const data = await res.json();
-
-    expect(data.matches).toHaveLength(0);
   });
 
   it("merges a fixture published with its opponent and again as TBD", async () => {

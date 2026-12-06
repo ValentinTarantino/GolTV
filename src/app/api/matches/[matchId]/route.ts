@@ -1,7 +1,6 @@
 import { findPlayerFiveStreams } from "@/lib/player-five-source";
 import { findPrimaryStreams } from "@/lib/primary-player-source";
 import { findGridStreams } from "@/lib/grid-source";
-import { findSecondaryStreams } from "@/lib/secondary-source";
 import { findLpfStreams } from "@/lib/lpf-source";
 import { findPlayerTwoStreams } from "@/lib/player-two-source";
 import { findPlayerSixStreams } from "@/lib/player-six-source";
@@ -106,7 +105,7 @@ async function computeMatch(
 
   const { streamId, player } = queryValidation.data;
   let { home, away, league } = queryValidation.data;
-  const playerMode = player === "1" || player === "3" || player === "5" || player === "6" || player === "8" ? player : "2";
+  const playerMode = player === "2" || player === "3" || player === "5" || player === "6" || player === "8" ? player : "2";
   const id = parseInt(matchId, 10);
 
   if (isNaN(id) && !streamId) {
@@ -149,10 +148,8 @@ async function computeMatch(
   const awayTeam = away || "Away";
   const leagueName = league || "Internacional";
 
-  if ((playerMode === "1" || playerMode === "6") && home && away) {
-    const channels = playerMode === "6"
-      ? await findPrimaryStreams(homeTeam, awayTeam)
-      : await findSecondaryStreams(homeTeam, awayTeam);
+  if (playerMode === "6" && home && away) {
+    const channels = await findPrimaryStreams(homeTeam, awayTeam);
     const leagueId = getLeagueIdByName(leagueName);
     const syntheticMatch: Match = {
       id: id || 0,

@@ -16,11 +16,6 @@ jest.mock("@/lib/grid-source", () => ({
   findGridStreams: jest.fn().mockResolvedValue([]),
 }));
 
-jest.mock("@/lib/secondary-source", () => ({
-  findSecondaryStreams: jest.fn().mockResolvedValue([]),
-  fetchSecondaryAgenda: jest.fn().mockResolvedValue([]),
-}));
-
 jest.mock("@/lib/player-five-source", () => ({
   findPlayerFiveStreams: jest.fn().mockResolvedValue([]),
   fetchPlayerFiveAgenda: jest.fn().mockResolvedValue([]),
@@ -41,7 +36,6 @@ jest.mock("@/lib/player-six-source", () => ({
 import { GET } from "@/app/api/matches/[matchId]/route";
 import { findAgendaFixtureById, hashSlug } from "@/lib/agenda-fixture";
 import { findGridStreams } from "@/lib/grid-source";
-import { findSecondaryStreams } from "@/lib/secondary-source";
 import { findLpfStreams } from "@/lib/lpf-source";
 import { findPrimaryStreams } from "@/lib/primary-player-source";
 import { findPlayerFiveStreams } from "@/lib/player-five-source";
@@ -78,7 +72,6 @@ describe("/api/matches/[matchId]", () => {
     expect(data.match.channels[0].url).toMatch(/^\/api\/(frame|proxy)\?t=/);
     expect(sealedTarget(data.match.channels[0].url)).toBe("https://example.com/player");
     expect(findPrimaryStreams).toHaveBeenCalledWith("Boca Juniors", "River Plate");
-    expect(findSecondaryStreams).not.toHaveBeenCalled();
   });
 
   it("returns 400 for invalid matchId", async () => {
@@ -114,8 +107,6 @@ describe("/api/matches/[matchId]", () => {
       leagueName: "Liga Profesional",
       dateISO: new Date().toISOString(),
     });
-    (findSecondaryStreams as jest.Mock).mockResolvedValue([]);
-
     const req = makeRequest("http://localhost/api/matches/12345?player=1");
     const res = await GET(req, { params: Promise.resolve({ matchId: "12345" }) });
     const data = await res.json();
@@ -143,33 +134,6 @@ describe("/api/matches/[matchId]", () => {
     expect(res.status).toBe(200);
     expect(data.match).toBeDefined();
     expect(data.match.homeTeam.name).toBe("Boca");
-  });
-
-  it.each([true, false])("keeps all source options in Player 1 without a kickoff restriction", async () => {
-    const channels = [
-      { id: "secondary-1", name: "TyC Sports", url: "https://example.com/eventos.html?r=ABC", kind: "iframe" },
-      { id: "secondary-2", name: "TyC Sports", url: "https://example.com/eventos.html?r=ABC", kind: "iframe" },
-      { id: "secondary-3", name: "Other option", url: "https://example.com/offline-page", kind: "iframe" },
-    ];
-    (findSecondaryStreams as jest.Mock).mockResolvedValue(channels);
-
-    const req = makeRequest(
-      "http://localhost/api/matches/99999?player=1&home=Platense&away=Estudiantes&league=Copa%20Argentina"
-    );
-    const res = await GET(req, {
-      params: Promise.resolve({ matchId: "99999" }),
-    });
-    const data = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(findSecondaryStreams).toHaveBeenCalledWith("Platense", "Estudiantes");
-    expect(data.match.channels).toHaveLength(channels.length);
-    data.match.channels.forEach((channel: { id: string; url: string }, index: number) => {
-      expect(channel.id).toBe(channels[index].id);
-      expect(channel.url).toMatch(/^\/api\/(frame|proxy)\?t=/);
-      expect(sealedTarget(channel.url)).toBe(channels[index].url);
-    });
-    expect(findPrimaryStreams).not.toHaveBeenCalled();
   });
 
   it("resolves board signals for player 3 matches", async () => {
