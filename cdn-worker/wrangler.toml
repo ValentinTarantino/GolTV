@@ -1,0 +1,16 @@
+name = "goltv-cdn"
+main = "src/index.ts"
+compatibility_date = "2026-11-20"
+# Public assets are reached via the workers.dev hostname only — no zone routes.
+workers_dev = true
+
+[vars]
+# Origin that actually serves the Next.js build. DNS-only, hits Northflank
+# directly — the CDN never touches the proxied zone.
+ORIGIN = "https://goltv.stream"
+
+# Workers Cache: repeat asset requests are served from the CF edge without
+# invoking the worker, so they do not count against the daily request quota.
+# Only responses with cacheable Cache-Control headers are stored.
+[cache]
+enabled = true

@@ -8,8 +8,16 @@ const imageRemotePatterns = (process.env.IMG_PROXY_HOSTS ?? "")
   .filter(Boolean)
   .map((hostname) => ({ protocol: "https" as const, hostname, pathname: "/**" }));
 
+// Static assets can be served through the goltv-cdn worker (edge cache) by
+// setting ASSET_PREFIX at build time, e.g.
+//   ASSET_PREFIX=https://goltv-cdn.zaheil444.workers.dev
+// Unset = same-origin assets (local dev, rollback).
+const assetPrefix = process.env.ASSET_PREFIX?.replace(/\/+$/, "") || undefined;
+const cdnOrigin = assetPrefix ?? "";
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  assetPrefix,
   // sharp is a native binary (badge optimizer) and mongodb manages its own
   // connection pool — both must stay external so edge bundles don't inline
   // platform-specific code. On Workers they degrade gracefully at runtime.
@@ -42,10 +50,10 @@ const nextConfig: NextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+              `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${cdnOrigin}`,
+              `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com ${cdnOrigin}`,
               "img-src 'self' data: https: http://i.pinimg.com https://i.pinimg.com",
-              "font-src 'self' https://fonts.gstatic.com",
+              `font-src 'self' https://fonts.gstatic.com ${cdnOrigin}`,
               "connect-src 'self' https:",
               "media-src 'self' blob: https:",
               "frame-src 'self' https:",
@@ -64,12 +72,6 @@ const nextConfig: NextConfig = {
       {
         // Player 1 plays through this bare-frame document, so the watch page
         // has to be able to frame it. DENY would block even our own origin.
-        source: "/api/secondary",
-        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
-      },
-      {
-        // /api/frame answers with a redirect into the provider page; the
-        // framed document is the provider's, but keep the hop frameable.
         source: "/api/frame",
         headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
