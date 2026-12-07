@@ -20,7 +20,7 @@ const POLL_FAST_MS = 3000;
 const POLL_SLOW_MS = 15000;
 /** Poll fast for this long after the last chat activity, then back off. */
 const ACTIVE_WINDOW_MS = 60_000;
-const PRESENCE_BEAT_MS = 30_000;
+const PRESENCE_BEAT_MS = 60_000;
 
 function readPreference(key: string): string | null {
   try { return typeof window === "undefined" ? null : localStorage.getItem(key); }

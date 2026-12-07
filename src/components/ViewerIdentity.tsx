@@ -8,7 +8,7 @@ import {
 } from "@/lib/viewer-id";
 
 const COOKIE_MAX_AGE_S = 60 * 60 * 24 * 365;
-const PRESENCE_BEAT_MS = 30_000;
+const PRESENCE_BEAT_MS = 60_000;
 
 function newViewerId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -35,7 +35,7 @@ export default function ViewerIdentity() {
 
     // Dedicated presence beat: playlist/chat polls are edge-cached and may
     // never reach the origin, so presence can no longer rely on them. One
-    // tiny POST every 30s keeps the admin viewer count accurate.
+    // tiny POST every 60s keeps the admin viewer count accurate.
     const beat = () => {
       void fetch("/api/presence", {
         method: "POST",
