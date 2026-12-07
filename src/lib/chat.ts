@@ -63,20 +63,8 @@ function validateMatchId(matchId: string): string | null {
 }
 
 async function canSend(nick: string): Promise<boolean> {
-  const collection = await getChatCollection();
-  if (collection) {
-    // Global check across instances: last message from this nick must be
-    // older than the rate limit window.
-    try {
-      const last = await collection
-        .findOne({ nick }, { sort: { ts: -1 }, projection: { ts: 1 } });
-      if (last && Date.now() - last.ts < RATE_LIMIT_MS) return false;
-      return true;
-    } catch {
-      // fall through to the in-memory limiter
-    }
-  }
-
+  // Memory-only limiter: single instance, 3s window — a Mongo findOne per
+  // message was adding a full Atlas roundtrip to every chat POST.
   const key = `${CHAT_RATE_LIMIT_KEY}:${nick}`;
   const count = await incrementCounter(key, RATE_LIMIT_MS);
   return count === 1;
@@ -375,35 +363,24 @@ export async function addChatMessage(
     ...(replyTo ? { replyTo } : {}),
   };
 
-  const collection = await getChatCollection();
-  if (collection) {
-    try {
-      await collection.insertOne(msg);
-      // Also save to cache for fallback
-      const messages = await getMessagesFromCache(validId);
-      messages.push(msg);
-      if (messages.length > MAX_MESSAGES_PER_MATCH) {
-        messages.splice(0, messages.length - MAX_MESSAGES_PER_MATCH);
-      }
-      await saveMessagesToCache(validId, messages);
-      publishChatMessage(validId, msg);
-      return { ok: true, persistent: true, message: msg };
-    } catch (error) {
-      console.warn("[chat] MongoDB insert error, falling back to cache:", error);
-      // Fall back to cache below
-    }
-  }
-
-  // Use cache fallback
+  // Memory mirror + SSE publish first: live delivery must not wait on Atlas.
+  // The Mongo insert below is fire-and-forget — if it fails the message still
+  // reached every viewer and stays in the in-memory fallback store.
   const messages = await getMessagesFromCache(validId);
   messages.push(msg);
-
   if (messages.length > MAX_MESSAGES_PER_MATCH) {
     messages.splice(0, messages.length - MAX_MESSAGES_PER_MATCH);
   }
-
   await saveMessagesToCache(validId, messages);
-
   publishChatMessage(validId, msg);
+
+  const collection = await getChatCollection();
+  if (collection) {
+    void collection.insertOne(msg).catch((error) => {
+      console.warn("[chat] MongoDB insert error (message already delivered):", error);
+    });
+    return { ok: true, persistent: true, message: msg };
+  }
+
   return { ok: true, persistent: false, message: msg };
 }
