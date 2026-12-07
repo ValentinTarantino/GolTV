@@ -6,6 +6,7 @@ import Footer from "@/components/layout/Footer";
 import DesktopBackgroundParallax from "@/components/layout/DesktopBackgroundParallax";
 import BanGate from "@/components/BanGate";
 import DevToolsGuard from "@/components/DevToolsGuard";
+import ApiCdn from "@/components/ApiCdn";
 import ViewerIdentity from "@/components/ViewerIdentity";
 import OnlineCounter from "@/components/OnlineCounter";
 import Snowfall from "@/components/Snowfall";
@@ -166,6 +167,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full flex flex-col font-sans antialiased">
         <DesktopBackgroundParallax />
         <BanGate />
+        <ApiCdn />
         <DevToolsGuard />
         <ViewerIdentity />
         <LanguageProvider>
