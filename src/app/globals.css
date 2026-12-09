@@ -414,6 +414,41 @@ body.watch-theater-open > main {
   }
 }
 
+/* Animated wave lines behind the chat — pure CSS transform drift on the
+   GPU, no JS, no requests. Two layers at different speeds read as a slow
+   current. pointer-events stays off so the chat keeps full interactivity. */
+.chat-waves {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chat-waves svg {
+  position: absolute;
+  inset: 0;
+  width: 200%;
+  height: 100%;
+  will-change: transform;
+}
+
+.chat-waves .waves-back {
+  animation: chat-waves-drift 46s linear infinite;
+}
+
+.chat-waves .waves-front {
+  animation: chat-waves-drift 26s linear infinite;
+}
+
+@keyframes chat-waves-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
 @layer components {
   /* Marquee hover paused requires arbitrary variant or custom class in v4 */
   .animate-marquee:hover {

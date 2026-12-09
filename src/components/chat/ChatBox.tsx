@@ -392,7 +392,16 @@ function ChatSession({ matchId }: ChatBoxProps) {
   };
 
   return (
-    <div className="flex min-h-0 flex-col h-full bg-black border-4 border-white shadow-brutal">
+    <div className="relative flex min-h-0 flex-col h-full bg-black border-4 border-white shadow-brutal">
+      <div className="chat-waves" aria-hidden="true">
+        <svg className="waves-back" viewBox="0 0 200 100" preserveAspectRatio="none">
+          <path d="M0 30 Q12.5 12 25 30 T50 30 T75 30 T100 30 T125 30 T150 30 T175 30 T200 30" fill="none" stroke="white" strokeOpacity="0.08" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          <path d="M0 70 Q12.5 88 25 70 T50 70 T75 70 T100 70 T125 70 T150 70 T175 70 T200 70" fill="none" stroke="white" strokeOpacity="0.06" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <svg className="waves-front" viewBox="0 0 200 100" preserveAspectRatio="none">
+          <path d="M0 50 Q25 30 50 50 T100 50 T150 50 T200 50" fill="none" stroke="white" strokeOpacity="0.11" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+      </div>
       <div className="chat-header flex shrink-0 items-center justify-between gap-2 px-4 py-3 bg-white text-black border-b-4 border-white">
         <div className="flex min-w-0 items-center gap-2">
           <MessageSquare size={16} strokeWidth={3} className="shrink-0" />
@@ -412,15 +421,16 @@ function ChatSession({ matchId }: ChatBoxProps) {
       <div ref={scrollRef} role="log" aria-label={t.chat.title} aria-live="polite" aria-relevant="additions text"
         className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2 min-h-0 break-words">
         {messages.length === 0 ? (
-          <p className="text-xs text-text-muted text-center mt-8">{t.chat.messagesEmpty}</p>
+          <p className="font-team text-sm text-text-muted text-center mt-8">{t.chat.messagesEmpty}</p>
         ) : messages.map(message => {
           const own = message.nick === nick;
+          const isReplyToMe = !!message.replyTo && message.replyTo.nick === nick;
           const defaultColor = own ? DEFAULT_CHAT_COLORS.nickColor : DEFAULT_CHAT_COLORS.textColor;
           return (
-            <div key={message.id} className="group flex items-start gap-2 text-sm leading-relaxed break-words">
+            <div key={message.id} className="group flex items-start gap-2 font-team text-[17px] leading-snug tracking-[0.03em] break-words">
               <div className="flex-1 min-w-0">
                 {message.replyTo && (
-                  <div className="mb-1 pl-2 border-l-2 border-white/30 text-[10px] text-text-muted">
+                  <div className={`mb-1 pl-2 border-l-2 text-[11px] ${isReplyToMe ? "border-accent-primary bg-accent-primary/15 text-white" : "border-white/30 text-text-muted"}`}>
                     <span className="font-bold">@{message.replyTo.nick}: </span>
                     <span className="truncate">{message.replyTo.text}</span>
                   </div>
@@ -428,15 +438,15 @@ function ChatSession({ matchId }: ChatBoxProps) {
                 {admin.isAdmin && message.ip ? (
                   <button
                     onClick={() => handleSelectUser(message)}
-                    className="font-black shrink-0 hover:underline cursor-pointer"
+                    className="text-[19px] font-black uppercase tracking-[0.04em] shrink-0 hover:underline cursor-pointer"
                     style={{ color: isChatColor(message.nickColor) ? message.nickColor : defaultColor }}
                   >
                     {message.nick}
                   </button>
                 ) : (
-                  <span className="font-black shrink-0" style={{ color: isChatColor(message.nickColor) ? message.nickColor : defaultColor }}>{message.nick}</span>
+                  <span className="text-[19px] font-black uppercase tracking-[0.04em] shrink-0" style={{ color: isChatColor(message.nickColor) ? message.nickColor : defaultColor }}>{message.nick}</span>
                 )}
-                {message.isAdmin && <span className="px-1 py-0.5 text-[8px] font-bold bg-red-600 text-white border border-white rounded ml-1">ADMIN</span>}
+                {message.isAdmin && <span className="px-1.5 py-0.5 text-[11px] font-bold bg-red-600 text-white border border-white rounded ml-1">ADMIN</span>}
                 <span style={{ color: isChatColor(message.textColor) ? message.textColor : defaultColor }}>: {message.text}</span>
               </div>
               <div className="flex items-center gap-1">
@@ -538,7 +548,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
           <input ref={inputRef} type="text" value={input} onChange={event => setInput(event.target.value)}
             maxLength={500} placeholder={t.chat.placeholder} aria-label={t.chat.placeholder}
             style={{ color: colors.textColor }}
-            className="flex-1 px-3 py-2 bg-black border-2 border-white/40 text-sm font-bold focus:border-accent-primary focus:outline-none min-w-0" />
+            className="flex-1 px-3 py-2 bg-black border-2 border-white/40 font-team text-[17px] font-bold tracking-[0.03em] focus:border-accent-primary focus:outline-none min-w-0" />
           <button type="submit" aria-label={t.chat.sendButton} title={t.chat.sendButton} disabled={sending || !input.trim()}
             className="flex items-center justify-center h-9 w-9 bg-accent-primary text-black border-2 border-black shrink-0 hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
             <Send size={14} strokeWidth={3} />

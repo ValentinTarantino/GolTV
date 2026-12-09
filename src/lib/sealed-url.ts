@@ -3,7 +3,6 @@ import {
   createDecipheriv,
   createHash,
   createHmac,
-  randomBytes,
 } from "node:crypto";
 
 const TOKEN_AAD = Buffer.from("goltv-lpf-relay");
@@ -41,14 +40,18 @@ function tokenKey(): Buffer {
   return createHash("sha256").update(DEV_RELAY_KEY).digest();
 }
 
+/**
+ * Playlist tokens use the same deterministic bucket scheme as segments:
+ * hls.js polls every few seconds per viewer, and a random IV would give
+ * every viewer a unique `/api/hls?t=` URL — defeating the CDN edge cache
+ * and hammering the upstream from our single egress IP until it
+ * rate-limits us. Identical URL → identical token → edge dedupes.
+ */
+const PLAYLIST_BUCKET_MS = 60 * 1000;
+
 /** Encrypts an upstream URL so playlist and segment paths stay anonymous. */
 export function sealLpfUrl(url: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", tokenKey(), iv);
-  cipher.setAAD(TOKEN_AAD);
-  const payload = Buffer.from(JSON.stringify({ u: url, e: Date.now() + TOKEN_TTL_MS }), "utf8");
-  const cipherText = Buffer.concat([cipher.update(payload), cipher.final()]);
-  return Buffer.concat([iv, cipherText, cipher.getAuthTag()]).toString("base64url");
+  return sealLpfBucketedUrl(url, PLAYLIST_BUCKET_MS);
 }
 
 /**

@@ -458,8 +458,32 @@ function HlsPlayer({
       void container.requestFullscreen();
       return;
     }
-    const iosVideo = video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-    iosVideo?.webkitEnterFullscreen?.();
+    if (!video) return;
+    const iosVideo = video as HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitDisplayingFullscreen?: boolean;
+    };
+    // Safari on iPhone exposes the native fullscreen entrypoint directly.
+    if (typeof iosVideo.webkitEnterFullscreen === "function") {
+      iosVideo.webkitEnterFullscreen();
+      return;
+    }
+    // Other iOS browsers (Chrome, Firefox — WKWebView) hide that API. The
+    // only remaining lever is dropping playsinline: iOS then hands playback
+    // to its native fullscreen player on the next play(). playsinline is
+    // restored when native fullscreen ends (or after a safety timeout).
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (!isIOS) return;
+    video.removeAttribute("playsinline");
+    const restore = () => {
+      video.setAttribute("playsinline", "");
+      video.removeEventListener("webkitendfullscreen", restore);
+    };
+    video.addEventListener("webkitendfullscreen", restore);
+    setTimeout(restore, 30_000);
+    void video.play().catch(() => {});
   };
 
   const selectLevel = (index: number) => {
@@ -663,7 +687,10 @@ function HlsPlayer({
               </div>
             )}
             <button
-              onClick={toggleFullscreen}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFullscreen();
+              }}
               className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/10"
               id="player-fullscreen"
             >
