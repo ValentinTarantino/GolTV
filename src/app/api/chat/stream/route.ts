@@ -1,5 +1,5 @@
 import { isIPBanned } from "@/lib/chat";
-import { ensureChatRealtime, subscribeChat } from "@/lib/chat-events";
+import { subscribeChat } from "@/lib/chat-events";
 import { validateQuery, chatMatchIdSchema } from "@/lib/validators";
 import { BANNED_HEADER } from "@/lib/viewer-id";
 import { z } from "zod";
@@ -39,8 +39,6 @@ export async function GET(request: Request) {
   const validation = await validateQuery(request, streamQuerySchema);
   if ("error" in validation) return validation.error;
   const { matchId } = validation.data;
-
-  ensureChatRealtime();
 
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
