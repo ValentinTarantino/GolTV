@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Trophy, Play } from "lucide-react";
+import { Trophy, Play, Signal, MousePointerClick, Gift, CalendarClock, LayoutGrid, Users } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import LpfPlayMark from "@/components/lpf/LpfPlayMark";
 import SearchBar from "@/components/search/SearchBar";
@@ -16,6 +16,17 @@ import XIcon from "@/components/icons/XIcon";
 const SOCIAL_LINKS = [
   { href: "https://discord.gg/kMz7ZrPqBD", label: "Discord", Icon: DiscordIcon },
   { href: "https://x.com/GOLTVLIBRE", label: "X", Icon: XIcon },
+] as const;
+
+/** One icon per ticker phrase, in dictionary order (ES and EN share it). */
+const TICKER_ICONS = [
+  Trophy,          // FÚTBOL EN VIVO EN TODAS LAS LIGAS
+  Signal,          // SEÑALES HD SIN CORTES NI PAGOS
+  MousePointerClick, // UN SOLO CLICK LLEGA AL PARTIDO
+  Gift,            // GRATIS SIN REGISTRO NI TRAMPA
+  CalendarClock,   // AGENDA DEL DÍA AL MINUTO
+  LayoutGrid,      // LPF, COPAS Y AMISTOSOS EN UN SOLO LUGAR
+  Users,           // EL FÚTBOL ES DE TODOS
 ] as const;
 
 export default function Header() {
@@ -49,21 +60,38 @@ export default function Header() {
 
   return (
     <div className="sticky top-0 z-50">
-      {/* Brutalist Top Marquee / Ticker — one slim lime line: black on lime so
-          it reads at a glance instead of glowing white over the accent.
-          Collapses smoothly (height transition) when scrolling down. */}
+      {/* Brutalist Top Marquee / Ticker — skewed lime plate with italic
+          scorebug type. Collapses smoothly (height transition) when
+          scrolling down. */}
       <div
-        className={`w-full overflow-hidden border-b-2 border-white bg-accent-primary text-black select-none font-black text-[10px] uppercase tracking-[0.22em] transition-[height] duration-300 ease-out sm:text-[11px] ${
-          tickerHidden ? "h-0 border-b-0" : "h-[26px]"
+        className={`ticker-bar relative w-full overflow-hidden border-b-2 border-white bg-black text-white select-none transition-[height] duration-300 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] [clip-path:polygon(14px_0,100%_0,calc(100%-14px)_100%,0_100%)] ${
+          tickerHidden ? "h-0 border-b-0" : "h-[42px]"
         }`}
       >
-        <div className="animate-marquee flex h-[26px] items-center whitespace-nowrap">
-          {[...tickerItems, ...tickerItems, ...tickerItems, ...tickerItems].map((item, idx) => (
-            <span key={idx} className="flex items-center gap-5 px-5">
-              <span>{item}</span>
-              <span className="text-black/35">✦</span>
-            </span>
-          ))}
+        <div aria-hidden className="ticker-texture pointer-events-none absolute inset-0" />
+        <div aria-hidden className="ticker-belt pointer-events-none absolute inset-y-0 left-0 w-[calc(100%+24px)]" />
+        <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_30px,black_calc(100%_-_30px),transparent)]">
+          <div className="animate-marquee flex h-full w-max items-center whitespace-nowrap font-black italic text-[11px] uppercase tracking-[0.14em] sm:text-[13px]">
+            {[...tickerItems, ...tickerItems, ...tickerItems, ...tickerItems].map((item, idx) => {
+              const Icon = TICKER_ICONS[idx % TICKER_ICONS.length];
+              return (
+                <span key={idx} className="flex items-center gap-6 px-6">
+                  <span className="flex items-center gap-2.5">
+                    <Icon size={13} strokeWidth={2.5} className="shrink-0 text-accent-primary" />
+                    <span>
+                      {(item as [string, boolean][]).map(([text, hot], segIdx) =>
+                        hot ? (
+                          <span key={segIdx} className="text-accent-primary">{text}</span>
+                        ) : (
+                          <span key={segIdx}>{text}</span>
+                        )
+                      )}
+                    </span>
+                  </span>
+                </span>
+              );
+            })}
+          </div>
         </div>
       </div>
 

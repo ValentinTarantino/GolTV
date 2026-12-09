@@ -41,7 +41,7 @@
   --animate-shimmer: shimmer 1.5s ease-in-out infinite;
   --animate-glow-blue: glow-pulse-blue 3s ease-in-out infinite;
   --animate-border-glow: border-glow 2s ease-in-out infinite;
-  --animate-marquee: marquee 30s linear infinite;
+  --animate-marquee: marquee 90s linear infinite;
   --animate-ball-spin: ball-spin 6s linear infinite;
 
   @keyframes slide-up {
@@ -449,6 +449,40 @@ body.watch-theater-open > main {
   }
 }
 
+/* Top ticker: diagonal plate texture + a light sweep crossing the lime bar.
+   Both are GPU transforms/gradients — zero JS cost. */
+.ticker-texture {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.03) 0,
+    rgba(255, 255, 255, 0.03) 2px,
+    transparent 2px,
+    transparent 9px
+  );
+}
+
+/* Conveyor belt: diagonal tread bands sliding left, slower than the text
+   so it reads as a conveyor carrying the phrases. One pattern period is
+   20px, so translating exactly -20px loops seamlessly. */
+.ticker-belt {
+  /* Conveyor tread: diagonal bars on a 24px SVG tile. Translating exactly
+     one tile width (-24px) is a perfectly seamless loop — repeating CSS
+     gradients can't do that at an angle because their horizontal period
+     isn't the stop interval, which is what made the belt look stepped. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M-6 30 L30 -6' stroke='rgba(45,105,30,0.30)' stroke-width='8' fill='none'/%3E%3C/svg%3E");
+  animation: ticker-belt 1s linear infinite;
+  will-change: transform;
+}
+
+@keyframes ticker-belt {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-24px);
+  }
+}
+
 @layer components {
   /* Marquee hover paused requires arbitrary variant or custom class in v4 */
   .animate-marquee:hover {
@@ -474,7 +508,7 @@ body.watch-theater-open > main {
 
   @media (max-width: 640px) {
     .animate-marquee {
-      animation-duration: 10s;
+      animation-duration: 45s;
     }
   }
   
