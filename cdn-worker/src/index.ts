@@ -33,6 +33,7 @@ const API_CACHE_RULES: { prefix: string; ttl: number }[] = [
   { prefix: "/api/img", ttl: 60 }, // badge/image proxy
   { prefix: "/api/presence", ttl: 5 }, // online counters
   { prefix: "/api/viewers?", ttl: 5 }, // per-match viewer counts
+  { prefix: "/api/ticker", ttl: 10 }, // header scoreboard feed
 ];
 
 function apiTtl(pathWithSearch: string): number | null {

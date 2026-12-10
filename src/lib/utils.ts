@@ -1,6 +1,6 @@
 import { LIVE_STATUSES, FINISHED_STATUSES, UPCOMING_STATUSES } from "./constants";
 import type { MatchStatusShort } from "./types";
-import type { Language } from "@/i18n/dictionaries";
+import { localeFor, type Language } from "@/i18n/dictionaries";
 
 export function isLive(status: MatchStatusShort): boolean {
   return LIVE_STATUSES.includes(status);
@@ -22,7 +22,7 @@ export function isViewable(status: MatchStatusShort, timestamp: number): boolean
 
 export function formatTime(dateStr: string, lang: Language = "es", timeZone?: string): string {
   const d = new Date(dateStr);
-  return d.toLocaleTimeString(lang === "es" ? "es-AR" : "en-US", {
+  return d.toLocaleTimeString(localeFor(lang), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: lang === "en",
@@ -40,7 +40,7 @@ export function formatDateISO(date: Date): string {
 export function getCountdown(timestamp: number, lang: Language = "es"): string {
   const now = Date.now() / 1000;
   const diff = timestamp - now;
-  if (diff <= 0) return lang === "es" ? "Comenzando..." : "Starting...";
+  if (diff <= 0) return lang === "en" ? "Starting..." : "Comenzando...";
 
   const days = Math.floor(diff / 86400);
   const hours = Math.floor((diff % 86400) / 3600);
@@ -54,16 +54,17 @@ export function getCountdown(timestamp: number, lang: Language = "es"): string {
 }
 
 export function getStatusLabel(status: MatchStatusShort, elapsed: number | string | null, lang: Language = "es"): string {
+  const liveLabel = lang === "es" ? "EN VIVO" : lang === "pt" ? "AO VIVO" : "LIVE";
   if (isLive(status)) {
-    if (status === "HT") return lang === "es" ? "ET" : "HT";
-    if (status === "1H" || status === "2H") return elapsed ? `${elapsed}'` : lang === "es" ? "EN VIVO" : "LIVE";
-    if (status === "ET") return elapsed ? `${elapsed}' (ET)` : lang === "es" ? "Extra" : "AET";
-    return lang === "es" ? "EN VIVO" : "LIVE";
+    if (status === "HT") return lang === "en" ? "HT" : "ET";
+    if (status === "1H" || status === "2H") return elapsed ? `${elapsed}'` : liveLabel;
+    if (status === "ET") return elapsed ? `${elapsed}' (ET)` : lang === "es" ? "Extra" : lang === "pt" ? "Prorrogação" : "AET";
+    return liveLabel;
   }
-  if (isFinished(status)) return lang === "es" ? "Final" : "FT";
-  if (status === "SUSP") return lang === "es" ? "Susp." : "Suspended";
-  if (status === "PST") return lang === "es" ? "Posterg." : "Postponed";
-  if (status === "CANC") return lang === "es" ? "Canc." : "Cancelled";
+  if (isFinished(status)) return lang === "en" ? "FT" : "Final";
+  if (status === "SUSP") return lang === "en" ? "Suspended" : "Susp.";
+  if (status === "PST") return lang === "es" ? "Posterg." : lang === "pt" ? "Adiado" : "Postponed";
+  if (status === "CANC") return lang === "en" ? "Cancelled" : "Canc.";
   return "";
 }
 

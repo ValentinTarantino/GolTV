@@ -9,7 +9,7 @@ import ChatBox from "@/components/chat/ChatBox";
 import ViewerBadge from "@/components/matches/ViewerBadge";
 import NetworkNotice from "@/components/ui/NetworkNotice";
 import { withMatchParam } from "@/lib/viewer-id";
-import { displayMotorsportText } from "@/i18n/dictionaries";
+import { displayMotorsportText, localeFor } from "@/i18n/dictionaries";
 
 interface MotorsportEvent {
   id: number;
@@ -86,13 +86,13 @@ const SESSION_KIND_LABELS: Record<SessionKind, { es: string; en: string; color: 
 };
 
 /** Kickoff arrives in UTC; render it in the zone picked in the navbar. */
-function formatTime(start: string, _lang: string, timeZone: string): string {
+function formatTime(start: string, lang: string, timeZone: string): string {
   if (!start) return "";
   const date = new Date(start);
   if (Number.isNaN(date.getTime())) return "";
 
   // Format in target timezone: DD/MM, HH:MM (24h) + AM/PM suffix
-  const parts24 = new Intl.DateTimeFormat("es-AR", {
+  const parts24 = new Intl.DateTimeFormat(localeFor(lang), {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -101,7 +101,7 @@ function formatTime(start: string, _lang: string, timeZone: string): string {
     timeZone,
   }).formatToParts(date);
 
-  const parts12 = new Intl.DateTimeFormat("es-AR", {
+  const parts12 = new Intl.DateTimeFormat(localeFor(lang), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
@@ -119,7 +119,7 @@ function formatTime(start: string, _lang: string, timeZone: string): string {
 }
 
 function formatCountdown(ms: number, lang: string): string {
-  if (ms <= 0) return lang === "es" ? "Iniciando..." : "Starting...";
+  if (ms <= 0) return lang === "en" ? "Starting..." : "Iniciando...";
   const hours = Math.floor(ms / 3_600_000);
   const minutes = Math.floor((ms % 3_600_000) / 60_000);
   const seconds = Math.floor((ms % 60_000) / 1000);
@@ -503,7 +503,9 @@ export default function MotorPage() {
                       </div>
                     </div>
                     <span className="ml-auto border-2 border-black bg-black px-2 py-0.5 text-[10px] font-black uppercase text-accent-primary sm:text-xs">
-                      {group.sessions.length} {group.sessions.length === 1 ? (language === "es" ? "sesión" : "session") : (language === "es" ? "sesiones" : "sessions")}
+                      {group.sessions.length} {group.sessions.length === 1
+                        ? (language === "es" ? "sesión" : language === "pt" ? "sessão" : "session")
+                        : (language === "es" ? "sesiones" : language === "pt" ? "sessões" : "sessions")}
                     </span>
                   </div>
 

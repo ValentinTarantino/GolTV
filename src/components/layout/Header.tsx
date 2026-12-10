@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Trophy, Play, Signal, MousePointerClick, Gift, CalendarClock, LayoutGrid, Users } from "lucide-react";
+import { Trophy, Play, Activity, Flag, Clock, CalendarDays, type LucideIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useTimeZone } from "@/contexts/TimeZoneContext";
 import LpfPlayMark from "@/components/lpf/LpfPlayMark";
 import SearchBar from "@/components/search/SearchBar";
 import MobileMenu from "@/components/search/MobileMenu";
@@ -18,21 +19,106 @@ const SOCIAL_LINKS = [
   { href: "https://x.com/GOLTVLIBRE", label: "X", Icon: XIcon },
 ] as const;
 
-/** One icon per ticker phrase, in dictionary order (ES and EN share it). */
-const TICKER_ICONS = [
-  Trophy,          // FÚTBOL EN VIVO EN TODAS LAS LIGAS
-  Signal,          // SEÑALES HD SIN CORTES NI PAGOS
-  MousePointerClick, // UN SOLO CLICK LLEGA AL PARTIDO
-  Gift,            // GRATIS SIN REGISTRO NI TRAMPA
-  CalendarClock,   // AGENDA DEL DÍA AL MINUTO
-  LayoutGrid,      // LPF, COPAS Y AMISTOSOS EN UN SOLO LUGAR
-  Users,           // EL FÚTBOL ES DE TODOS
-] as const;
+/** Live scoreboard items served by /api/ticker (ESPN). */
+interface TickerMatch {
+  kind: "live" | "ft" | "today" | "tomorrow";
+  home: string;
+  away: string;
+  homeLogo: string | null;
+  awayLogo: string | null;
+  homeScore: number | null;
+  awayScore: number | null;
+  clock: string | null;
+  time: string | null;
+}
+
+type TickerSegment = [string, boolean];
+type TickerEntry = {
+  homeLogo: string | null;
+  awayLogo: string | null;
+  /** "Home vs Away" — shown as tooltip since names leave the marquee. */
+  title: string;
+  /** Score (live/ft) or kickoff time (scheduled), highlighted. */
+  mid: TickerSegment[];
+  /** Running clock for live items ("48'"), empty otherwise. */
+  tail: string;
+};
+
+type TickerSection = {
+  kind: TickerMatch["kind"];
+  label: string;
+  icon: LucideIcon;
+  entries: TickerEntry[];
+};
+
+/** Repeating sine-ish wave for the ticker backdrop — 60 segments of 24px
+ *  units, so translating the SVG by half its width loops seamlessly. */
+const TICKER_WAVE_PATH = (() => {
+  const W = 1440;
+  const SEG = 24;
+  const CY = 26;
+  const AMP = 10;
+  let d = `M0 ${CY} Q${SEG / 2} ${CY - AMP} ${SEG} ${CY}`;
+  for (let x = SEG * 2; x <= W; x += SEG) d += ` T${x} ${CY}`;
+  return d;
+})();
 
 export default function Header() {
   const { language, setLanguage, t } = useLanguage();
-  const tickerItems = t.header.ticker;
+  const { timeZone } = useTimeZone();
+  const tickerLabels = t.header.tickerLabels;
   const pathname = usePathname();
+  // Instant paint: seed from the last /api/ticker response cached in
+  // localStorage (same timezone, <10min old), then the effect refreshes it.
+  const [tickerMatches, setTickerMatches] = useState<TickerMatch[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("goltv-ticker");
+      if (!raw) return [];
+      const { at, tz, items } = JSON.parse(raw) as {
+        at?: number;
+        tz?: string;
+        items?: TickerMatch[];
+      };
+      if (!at || !tz || tz !== timeZone) return [];
+      if (Date.now() - at > 10 * 60_000) return [];
+      return Array.isArray(items) ? items : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Live scoreboard for the ticker: ESPN results via /api/ticker, refreshed
+  // every 30s so scores/clocks stay current, and re-fetched when the user
+  // changes the timezone (kickoff times are rendered server-side in that
+  // zone). Failures keep the last good list.
+  useEffect(() => {
+    let stop = false;
+    const load = () => {
+      fetch(`/api/ticker?tz=${encodeURIComponent(timeZone)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!stop && Array.isArray(data?.items)) {
+            setTickerMatches(data.items);
+            try {
+              window.localStorage.setItem(
+                "goltv-ticker",
+                JSON.stringify({ at: Date.now(), tz: timeZone, items: data.items })
+              );
+            } catch {
+              // Storage full/blocked — the ticker still works without it.
+            }
+          }
+        })
+        .catch(() => {});
+    };
+    load();
+    const id = setInterval(load, 30_000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [timeZone]);
   const isActive = (href: string) => pathname === href || pathname?.startsWith(`${href}/`) === true;
   const [tickerHidden, setTickerHidden] = useState(false);
 
@@ -58,44 +144,125 @@ export default function Header() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // Live scoreboard entries from ESPN grouped into labeled sections
+  // (EN VIVO / FINALIZADOS / HOY / MAÑANA). Empty until the first
+  // /api/ticker response lands.
+  const entriesByKind = new Map<TickerMatch["kind"], TickerEntry[]>();
+  for (const match of tickerMatches) {
+    const entry: TickerEntry = {
+      homeLogo: match.homeLogo,
+      awayLogo: match.awayLogo,
+      title: `${match.home} vs ${match.away}`,
+      mid: [],
+      tail: "",
+    };
+    if (match.kind === "live" || match.kind === "ft") {
+      const score =
+        match.homeScore != null && match.awayScore != null
+          ? `${match.homeScore} - ${match.awayScore}`
+          : null;
+      entry.mid = score ? [[score, true]] : [];
+      entry.tail = match.kind === "live" && match.clock ? `${match.clock}'` : "";
+    } else {
+      entry.mid = [[(match.time ?? "").trim(), true]];
+    }
+    const list = entriesByKind.get(match.kind) ?? [];
+    list.push(entry);
+    entriesByKind.set(match.kind, list);
+  }
+
+  const tickerSections: TickerSection[] = (
+    [
+      { kind: "live", label: tickerLabels.live, icon: Activity },
+      { kind: "ft", label: tickerLabels.final, icon: Flag },
+      { kind: "today", label: tickerLabels.today, icon: Clock },
+      { kind: "tomorrow", label: tickerLabels.tomorrow, icon: CalendarDays },
+    ] as const
+  )
+    .map((s) => ({ ...s, entries: entriesByKind.get(s.kind) ?? [] }))
+    .filter((s) => s.entries.length > 0);
+
   return (
     <div className="sticky top-0 z-50">
       {/* Brutalist Top Marquee / Ticker — skewed lime plate with italic
           scorebug type. Collapses smoothly (height transition) when
           scrolling down. */}
       <div
-        className={`ticker-bar relative w-full overflow-hidden border-b-2 border-white bg-black text-white select-none transition-[height] duration-300 ease-out shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] [clip-path:polygon(14px_0,100%_0,calc(100%-14px)_100%,0_100%)] ${
-          tickerHidden ? "h-0 border-b-0" : "h-[42px]"
+        className={`ticker-bar relative w-full overflow-hidden border-y-2 border-accent-primary text-white select-none transition-[height] duration-300 ease-out shadow-[inset_0_1px_0_rgba(192,223,0,0.14),inset_0_-1px_0_rgba(0,0,0,0.6)] [clip-path:polygon(16px_0,calc(100%_-_16px)_0,100%_100%,0_100%)] ${
+          tickerHidden ? "h-0 border-y-0" : "h-[48px]"
         }`}
       >
-        <div aria-hidden className="ticker-texture pointer-events-none absolute inset-0" />
-        <div aria-hidden className="ticker-belt pointer-events-none absolute inset-y-0 left-0 w-[calc(100%+24px)]" />
+        <div aria-hidden className="ticker-pitch pointer-events-none absolute inset-0" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden">
+          <svg
+            viewBox="0 0 1440 52"
+            preserveAspectRatio="none"
+            className="ticker-wave h-12 w-[200%] shrink-0"
+          >
+            <path
+              d={TICKER_WAVE_PATH}
+              fill="none"
+              stroke="rgba(75,145,50,0.45)"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
         <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_30px,black_calc(100%_-_30px),transparent)]">
           <div className="animate-marquee flex h-full w-max items-center whitespace-nowrap font-black italic text-[11px] uppercase tracking-[0.14em] sm:text-[13px]">
-            {[...tickerItems, ...tickerItems, ...tickerItems, ...tickerItems].map((item, idx) => {
-              const Icon = TICKER_ICONS[idx % TICKER_ICONS.length];
-              return (
-                <span key={idx} className="flex items-center gap-6 px-6">
-                  <span className="flex items-center gap-2.5">
-                    <Icon size={13} strokeWidth={2.5} className="shrink-0 text-accent-primary" />
+            {[...tickerSections, ...tickerSections, ...tickerSections, ...tickerSections].map((section, idx) => (
+              <span key={idx} className="flex items-center">
+                <span className="mx-3 flex shrink-0 items-center gap-1.5 rounded-full border border-accent-primary/70 px-2 py-0.5 text-accent-primary sm:mx-6 sm:px-2.5">
+                  <section.icon size={13} strokeWidth={3} />
+                  {section.label}
+                </span>
+                {section.entries.map((entry, eIdx) => (
+                  <span
+                    key={eIdx}
+                    className="mx-4 flex items-center gap-2.5 text-white"
+                    title={entry.title}
+                  >
+                    {entry.homeLogo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={entry.homeLogo}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-[18px] w-[18px] shrink-0 object-contain"
+                      />
+                    ) : null}
                     <span>
-                      {(item as [string, boolean][]).map(([text, hot], segIdx) =>
+                      {entry.mid.map(([text, hot], segIdx) =>
                         hot ? (
-                          <span key={segIdx} className="text-accent-primary">{text}</span>
+                          <span key={segIdx} className="text-[#ffd23f]">{text}</span>
                         ) : (
                           <span key={segIdx}>{text}</span>
                         )
                       )}
                     </span>
+                    {entry.awayLogo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={entry.awayLogo}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-[18px] w-[18px] shrink-0 object-contain"
+                      />
+                    ) : null}
+                    {entry.tail ? <span>{entry.tail}</span> : null}
                   </span>
-                </span>
-              );
-            })}
+                ))}
+              </span>
+            ))}
           </div>
         </div>
       </div>
 
-      <header className="bg-bg-primary border-b-4 border-white">
+      <header className="bg-bg-primary border-b-4 border-[#d4f527]">
         <div className="mx-auto flex h-14 min-w-0 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:px-4 md:px-6 xl:h-20">
           {/* Logo */}
           <Link
@@ -176,6 +343,14 @@ export default function Header() {
                 }`}
               >
                 EN
+              </button>
+              <button
+                onClick={() => setLanguage('pt')}
+                className={`px-2 sm:px-3 py-1 sm:py-1.5 transition-colors ${
+                  language === 'pt' ? 'bg-[#a3e635] text-black' : 'text-white hover:text-[#a3e635]'
+                }`}
+              >
+                PT
               </button>
             </div>
           </div>

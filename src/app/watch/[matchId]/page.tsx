@@ -15,6 +15,7 @@ import SiteViewerBadge from "@/components/matches/SiteViewerBadge";
 import { withMatchParam } from "@/lib/viewer-id";
 import { PlayerSkeleton } from "@/components/ui/Skeleton";
 import NetworkNotice from "@/components/ui/NetworkNotice";
+import NetworkModal from "@/components/ui/NetworkModal";
 import KickoffCountdown from "@/components/ui/KickoffCountdown";
 import { isLive, isUpcoming, isViewable, isFinished } from "@/lib/utils";
 import type { Match, Channel } from "@/lib/types";
@@ -309,6 +310,8 @@ function WatchPageInner({
             </div>
           )}
       </WatchTheater>
+
+      <NetworkModal key={matchId} />
     </div>
   );
 }

@@ -128,6 +128,14 @@ export default function MobileMenu() {
               >
                 EN
               </button>
+              <button
+                onClick={() => setLanguage("pt")}
+                className={`flex-1 py-2 transition-colors ${
+                  language === "pt" ? "bg-white text-black" : "text-white hover:text-accent-primary"
+                }`}
+              >
+                PT
+              </button>
             </div>
           </div>
 

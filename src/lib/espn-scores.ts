@@ -50,6 +50,9 @@ export interface EspnEvent {
   date: string;
   home: string;
   away: string;
+  /** ESPN CDN crest URLs (a.espncdn.com), null when the feed lacks them. */
+  homeLogo: string | null;
+  awayLogo: string | null;
   homeScore: number | null;
   awayScore: number | null;
   /** Our status vocabulary: NS | 1H | HT | 2H | ET | FT */
@@ -93,7 +96,7 @@ interface RawEvent {
   date?: string;
   competitions?: {
     status?: { displayClock?: string; period?: number; type?: { name?: string; state?: string; completed?: boolean } };
-    competitors?: { homeAway?: string; score?: string; team?: { displayName?: string } }[];
+    competitors?: { homeAway?: string; score?: string; team?: { displayName?: string; logo?: string } }[];
   }[];
 }
 
@@ -110,6 +113,8 @@ function parseEvent(raw: RawEvent): EspnEvent | null {
     date: raw.date,
     home: home.team.displayName,
     away: away.team.displayName,
+    homeLogo: home.team.logo ?? null,
+    awayLogo: away.team.logo ?? null,
     homeScore: toScore(home.score),
     awayScore: toScore(away.score),
     statusShort: mapStatus(comp?.status?.type, comp?.status?.period),
@@ -151,6 +156,11 @@ async function fetchSlug(slug: string, dates?: string): Promise<EspnEvent[]> {
 /** Slugs mapped to one league id (empty when ESPN does not cover it). */
 export function espnSlugsForLeague(leagueId: number): string[] {
   return LEAGUE_SLUGS[leagueId] ?? [];
+}
+
+/** Every ESPN slug we know — used by the ticker scoreboard sweep. */
+export function allEspnSlugs(): string[] {
+  return [...new Set(Object.values(LEAGUE_SLUGS).flat())];
 }
 
 /** Slugs we may need for the leagues present in today's fixture. */

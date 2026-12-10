@@ -9,7 +9,7 @@ import ChatBox from "@/components/chat/ChatBox";
 import ViewerBadge from "@/components/matches/ViewerBadge";
 import CrestPlaceholder from "@/components/ui/CrestPlaceholder";
 import NetworkNotice from "@/components/ui/NetworkNotice";
-import { displayCountryName } from "@/i18n/dictionaries";
+import { displayCountryName, localeFor } from "@/i18n/dictionaries";
 import { withMatchParam } from "@/lib/viewer-id";
 
 interface TennisMatch {
@@ -37,12 +37,12 @@ function formatTime(start: string, lang: string, timeZone: string): string {
   if (!start) return "";
   const date = new Date(start);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(lang === "es" ? "es-AR" : "en-US", {
+  return date.toLocaleString(localeFor(lang), {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: lang !== "es",
+    hour12: lang === "en",
     timeZone,
   });
 }

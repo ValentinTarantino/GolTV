@@ -174,6 +174,179 @@ export const countryNames: Record<string, string> = {
   "AZERBAIYAN": "Azerbaijan",
 };
 
+// Portuguese names, keyed by the canonical English name (the same value
+// `countryNames`/`leagueNames` resolve to). Used when language === "pt".
+const countryNamesPt: Record<string, string> = {
+  "Norway": "Noruega",
+  "Denmark": "Dinamarca",
+  "Portugal": "Portugal",
+  "Wales": "País de Gales",
+  "Liechtenstein": "Liechtenstein",
+  "Lithuania": "Lituânia",
+  "Austria": "Áustria",
+  "Israel": "Israel",
+  "Netherlands": "Países Baixos",
+  "Germany": "Alemanha",
+  "Serbia": "Sérvia",
+  "Greece": "Grécia",
+  "Spain": "Espanha",
+  "France": "França",
+  "Italy": "Itália",
+  "England": "Inglaterra",
+  "Scotland": "Escócia",
+  "Ireland": "Irlanda",
+  "Republic of Ireland": "República da Irlanda",
+  "Belgium": "Bélgica",
+  "Switzerland": "Suíça",
+  "Poland": "Polônia",
+  "Russia": "Rússia",
+  "Ukraine": "Ucrânia",
+  "Sweden": "Suécia",
+  "Finland": "Finlândia",
+  "Hungary": "Hungria",
+  "Romania": "Romênia",
+  "Bulgaria": "Bulgária",
+  "Luxembourg": "Luxemburgo",
+  "Turkey": "Turquia",
+  "Czech Republic": "República Tcheca",
+  "Slovakia": "Eslováquia",
+  "Croatia": "Croácia",
+  "Slovenia": "Eslovênia",
+  "Bosnia": "Bósnia",
+  "Montenegro": "Montenegro",
+  "Kosovo": "Kosovo",
+  "Albania": "Albânia",
+  "North Macedonia": "Macedônia do Norte",
+  "Faroe Islands": "Ilhas Faroé",
+  "Moldova": "Moldávia",
+  "Latvia": "Letônia",
+  "Estonia": "Estônia",
+  "Belarus": "Belarus",
+  "Andorra": "Andorra",
+  "Malta": "Malta",
+  "Cyprus": "Chipre",
+  "Iceland": "Islândia",
+  "United States": "Estados Unidos",
+  "Canada": "Canadá",
+  "Mexico": "México",
+  "Chile": "Chile",
+  "Colombia": "Colômbia",
+  "Peru": "Peru",
+  "Ecuador": "Equador",
+  "Bolivia": "Bolívia",
+  "Paraguay": "Paraguai",
+  "Uruguay": "Uruguai",
+  "Venezuela": "Venezuela",
+  "Costa Rica": "Costa Rica",
+  "Panama": "Panamá",
+  "Jamaica": "Jamaica",
+  "Haiti": "Haiti",
+  "Dominican Republic": "República Dominicana",
+  "Cuba": "Cuba",
+  "Nicaragua": "Nicarágua",
+  "Honduras": "Honduras",
+  "El Salvador": "El Salvador",
+  "Guatemala": "Guatemala",
+  "Curaçao": "Curaçao",
+  "Suriname": "Suriname",
+  "Trinidad and Tobago": "Trinidad e Tobago",
+  "Guyana": "Guiana",
+  "British Virgin Islands": "Ilhas Virgens Britânicas",
+  "Turks and Caicos Islands": "Ilhas Turcas e Caicos",
+  "French Guiana": "Guiana Francesa",
+  "Sint Maarten": "Sint Maarten",
+  "Anguilla": "Anguila",
+  "Aruba": "Aruba",
+  "Belize": "Belize",
+  "St. Vincent & Grenadines": "São Vicente e Granadinas",
+  "Martinique": "Martinica",
+  "Australia": "Austrália",
+  "New Zealand": "Nova Zelândia",
+  "Japan": "Japão",
+  "South Korea": "Coreia do Sul",
+  "North Korea": "Coreia do Norte",
+  "China": "China",
+  "India": "Índia",
+  "Thailand": "Tailândia",
+  "Vietnam": "Vietnã",
+  "Indonesia": "Indonésia",
+  "Malaysia": "Malásia",
+  "Singapore": "Singapura",
+  "Philippines": "Filipinas",
+  "Egypt": "Egito",
+  "Morocco": "Marrocos",
+  "Algeria": "Argélia",
+  "Tunisia": "Tunísia",
+  "Libya": "Líbia",
+  "Sudan": "Sudão",
+  "South Africa": "África do Sul",
+  "Nigeria": "Nigéria",
+  "Ghana": "Gana",
+  "Ivory Coast": "Costa do Marfim",
+  "Senegal": "Senegal",
+  "Cameroon": "Camarões",
+  "Iran": "Irã",
+  "Iraq": "Iraque",
+  "Saudi Arabia": "Arábia Saudita",
+  "United Arab Emirates": "Emirados Árabes Unidos",
+  "Qatar": "Catar",
+  "Kuwait": "Kuwait",
+  "Oman": "Omã",
+  "Bahrain": "Bahrein",
+  "Yemen": "Iêmen",
+  "Syria": "Síria",
+  "Jordan": "Jordânia",
+  "Lebanon": "Líbano",
+  "Palestine": "Palestina",
+  "Great Britain": "Grã-Bretanha",
+  "Northern Ireland": "Irlanda do Norte",
+  "Chinese Taipei": "Taiwan",
+  "Kazakhstan": "Cazaquistão",
+  "Uzbekistan": "Uzbequistão",
+  "Georgia": "Geórgia",
+  "Armenia": "Armênia",
+  "Azerbaijan": "Azerbaijão",
+};
+
+// League names in Portuguese, keyed by the canonical English name.
+const leagueNamesPt: Record<string, string> = {
+  "Liga Profesional": "Liga Profissional",
+  "League Cup": "Copa da Liga",
+  "Argentina Cup": "Copa da Argentina",
+  "First Division": "Primeira Divisão",
+  "Chile Cup": "Copa do Chile",
+  "Brasileirão": "Brasileirão",
+  "Brazil Cup": "Copa do Brasil",
+  "Liga 1": "Liga 1",
+  "Peru Cup": "Copa do Peru",
+  "Ecuador Cup": "Copa do Equador",
+  "Professional Division": "Divisão Profissional",
+  "Paraguay Cup": "Copa do Paraguai",
+  "Uruguayan League": "Liga Uruguaia",
+  "Uruguay Cup": "Copa do Uruguai",
+  "Copa Libertadores": "Copa Libertadores",
+  "Copa Sudamericana": "Copa Sudamericana",
+  "Champions League": "Champions League",
+  "Europa League": "Liga Europa",
+  "La Liga": "La Liga",
+  "Premier League": "Premier League",
+  "Bundesliga": "Bundesliga",
+  "2. Bundesliga": "2. Bundesliga",
+  "3. Liga": "3. Liga",
+  "Liga BetPlay": "Liga BetPlay",
+  "Liga MX": "Liga MX",
+  "MLS": "MLS",
+  "CONCACAF Champions Cup": "CONCACAF Champions Cup",
+  "UEFA Nations League": "Liga das Nações",
+  "CONCACAF Nations League": "CONCACAF Nations League",
+  "Leagues Cup": "Leagues Cup",
+  "Serie A": "Série A",
+  "Coppa Italia": "Coppa Italia",
+  "Liga Pro": "Liga Pro",
+  "Division of Honor": "Divisão de Honra",
+  "International Friendlies": "Amistosos Internacionais",
+};
+
 function stripAccents(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
@@ -182,11 +355,21 @@ const countryNamesNormalized: Record<string, string> = Object.fromEntries(
   Object.entries(countryNames).map(([key, value]) => [stripAccents(key.toUpperCase().trim()), value])
 );
 
+const countryNamesPtNormalized: Record<string, string> = Object.fromEntries(
+  Object.entries(countryNamesPt).map(([key, value]) => [stripAccents(key.toUpperCase().trim()), value])
+);
+
+function ptCountryName(enName: string): string | undefined {
+  return countryNamesPtNormalized[stripAccents(enName.toUpperCase().trim())];
+}
+
 export function translateCountryName(name: string, language: string = "en"): string {
   if (language === "es") return name; // No translation needed for Spanish
 
   const key = stripAccents(name.toUpperCase().trim());
-  return countryNamesNormalized[key] || name;
+  const en = countryNamesNormalized[key] || name;
+  if (language === "pt") return ptCountryName(en) || en;
+  return en;
 }
 
 function countryKey(value: string): string {
@@ -232,13 +415,18 @@ export function displayCountryName(name: string, language: string): string {
   if (language === "es") {
     return esNameByEnKey.get(countryKey(canonical)) ?? canonical;
   }
+  if (language === "pt") {
+    return ptCountryName(canonical) ?? canonical;
+  }
   return canonical;
 }
 
 export function translateLeague(name: string, language: string = "es"): string {
   if (language === "es") return name; // No translation needed for Spanish
 
-  return leagueNames[name] || name;
+  const en = leagueNames[name] || name;
+  if (language === "pt") return leagueNamesPt[en] || en;
+  return en;
 }
 
 // ---------------------------------------------------------------------------
@@ -270,13 +458,46 @@ const MOTOR_ES_RULES: [RegExp, string][] = [
   [/\bRound\b/gi, "Fecha"],
 ];
 
+const motorCountryPt: [RegExp, string][] = Object.entries(countryNamesPt)
+  .filter(([en, pt]) => countryKey(en) !== countryKey(pt))
+  .sort((a, b) => b[0].length - a[0].length)
+  .map(([en, pt]) => [new RegExp(`\\b${en.replace(/ /g, "\\s+")}\\b`, "gi"), pt]);
+
+const MOTOR_PT_RULES: [RegExp, string][] = [
+  [/\bSupercars Championship\b/gi, "Campeonato Supercars"],
+  [/\b(\S(?:.*?\S)?)\s+World Championship\b/gi, "Campeonato Mundial de $1"],
+  [/\b(\S(?:.*?\S)?)\s+World Cup\b/gi, "$1 Copa do Mundo"],
+  [/\b(\S(?:.*?\S)?)\s+World Final\b/gi, "$1 Final Mundial"],
+  [/\bGrand Prix\b/gi, "Grande Prêmio"],
+  [/\bSprint Races?\b/gi, "Sprint"],
+  [/\bFeature Race\b/gi, "Corrida Principal"],
+  [/\bPractice\b/gi, "Treino"],
+  [/\bQualifications?\b/gi, "Classificação"],
+  [/\bQualifying\b/gi, "Classificação"],
+  [/\bRace\b/gi, "Corrida"],
+  [/\bChampionship\b/gi, "Campeonato"],
+  [/\bRound\b/gi, "Etapa"],
+];
+
 /**
  * Localize a motorsport session title or league name that arrives in
  * English from the feed ("Qatar Grand Prix (Qatar) - Practice 1"). Spanish
- * gets translated session terms and country names; English passes through.
+ * and Portuguese get translated session terms and country names; English
+ * passes through.
  */
 export function displayMotorsportText(name: string, language: string): string {
-  if (language !== "es" || !name) return name;
+  if (!name) return name;
+  if (language === "pt") {
+    let out = name;
+    out = out.replace(/\(([^()]+)\)/g, (_m, inner: string) => {
+      const translated = displayCountryName(inner.trim(), "pt");
+      return translated === inner.trim() ? `(${inner})` : `(${translated})`;
+    });
+    for (const [re, pt] of motorCountryPt) out = out.replace(re, pt);
+    for (const [re, pt] of MOTOR_PT_RULES) out = out.replace(re, pt);
+    return out;
+  }
+  if (language !== "es") return name;
   let out = name;
   // Countries inside parentheses first ("(Spain)" -> "(ESPAÑA)").
   out = out.replace(/\(([^()]+)\)/g, (_m, inner: string) => {
@@ -294,15 +515,12 @@ export const dictionaries = {
       timeZone: "ZONA HORARIA",
       utcOffset: "HUSO HORARIO",
       moreSports: "MÁS DEPORTES",
-      ticker: [
-        [["FÚTBOL EN VIVO", true], [" EN TODAS LAS LIGAS", false]],
-        [["SEÑALES HD", true], [" SIN CORTES NI PAGOS", false]],
-        [["UN SOLO CLICK", true], [" LLEGA AL PARTIDO", false]],
-        [["GRATIS", true], [" SIN REGISTRO NI TRAMPA", false]],
-        [["AGENDA DEL DÍA", false], [" AL MINUTO", true]],
-        [["LPF, COPAS Y AMISTOSOS", false], [" EN UN SOLO LUGAR", true]],
-        [["EL FÚTBOL", false], [" ES DE TODOS", true]],
-      ],
+      tickerLabels: {
+        live: "EN VIVO",
+        final: "FINALIZADOS",
+        today: "HOY",
+        tomorrow: "MAÑANA",
+      },
     },
     footer: {
       description: "Tu portal de fútbol en vivo. Gratuito, sin registro y sin vueltas.",
@@ -370,6 +588,12 @@ export const dictionaries = {
         "Esta señal no está disponible ahora. Probá con otro reproductor o reintentá en unos minutos.",
       retryStream: "Reintentar",
       viewers: "viendo",
+      netModalTitle: "¿NO SE VE EL PARTIDO?",
+      netModalBody:
+        "Si la pantalla está en negro o el partido no carga, instalar Cloudflare 1.1.1.1 suele solucionarlo al instante.",
+      netModalSafe:
+        "100% seguro y muy fácil de instalar — gratis, sin cuenta y en menos de 1 minuto.",
+      netModalCta: "DESCARGAR 1.1.1.1",
     },
     player: {
       playerOne: "REPRODUCTOR 3",
@@ -810,15 +1034,12 @@ export const dictionaries = {
       timeZone: "TIME ZONE",
       utcOffset: "UTC OFFSET",
       moreSports: "MORE SPORTS",
-      ticker: [
-        [["LIVE FOOTBALL", true], [" IN EVERY LEAGUE", false]],
-        [["HD SIGNALS", true], [" WITH NO CUTS OR PAYWALLS", false]],
-        [["ONE CLICK", true], [" TO THE MATCH", false]],
-        [["FREE", true], [" WITH NO SIGNUP OR NOISE", false]],
-        [["TODAY'S SCHEDULE", false], [" BY THE MINUTE", true]],
-        [["LPF, CUPS AND FRIENDLIES", false], [" IN ONE PLACE", true]],
-        [["FOOTBALL", false], [" BELONGS TO EVERYONE", true]],
-      ],
+      tickerLabels: {
+        live: "LIVE",
+        final: "FINISHED",
+        today: "TODAY",
+        tomorrow: "TOMORROW",
+      },
     },
     footer: {
       description: "Your live football portal. Free, no registration, no hassle.",
@@ -886,6 +1107,12 @@ export const dictionaries = {
         "This signal is not available right now. Try another player or retry in a few minutes.",
       retryStream: "Retry",
       viewers: "watching",
+      netModalTitle: "CAN'T SEE THE MATCH?",
+      netModalBody:
+        "If the screen is black or the match won't load, installing Cloudflare 1.1.1.1 usually fixes it instantly.",
+      netModalSafe:
+        "100% safe and super easy to install — free, no account, under 1 minute.",
+      netModalCta: "DOWNLOAD 1.1.1.1",
     },
     player: {
       playerOne: "PLAYER 3",
@@ -999,7 +1226,372 @@ export const dictionaries = {
       },
     },
   },
+  pt: {
+    header: {
+      timeZone: "FUSO HORÁRIO",
+      utcOffset: "FUSO UTC",
+      moreSports: "MAIS ESPORTES",
+      tickerLabels: {
+        live: "AO VIVO",
+        final: "FINALIZADOS",
+        today: "HOJE",
+        tomorrow: "AMANHÃ",
+      },
+    },
+    footer: {
+      description: "Seu portal de futebol ao vivo. Grátis, sem cadastro e sem complicação.",
+      featuresTitle: "Recursos",
+      features: [
+        "- Transmissão 100% Grátis",
+        "- Não precisa de cartão nem cadastro",
+        "- Ligas de todo o continente",
+        "- Canais em alta definição",
+        "- Suporte 24/7",
+      ],
+      legalTitle: "Aviso Legal",
+      legalText: "Este site é apenas para fins informativos. Não hospedamos nem transmitimos conteúdo protegido por direitos autorais.",
+    },
+    home: {
+      todayMatches: "PARTIDAS DE HOJE",
+      noMatches: "NÃO HÁ PARTIDAS PROGRAMADAS PARA HOJE.",
+      noMatchesForDate: "Nenhuma partida encontrada para esta data.",
+      live: "AO VIVO",
+      seeAll: "VER TODAS",
+      onlyLive: "SÓ AO VIVO",
+      all: "TODAS",
+      fixtures: "PARTIDAS",
+      lastUpdated: "ÚLTIMA ATUALIZAÇÃO",
+      refresh: "ATUALIZAR",
+      loading: "Carregando partidas...",
+      networkNotice: "Tela preta ou travada? recomendamos instalar o 1.1.1.1 para resolver, ou você também pode usar uma VPN",
+      downloadOne: "BAIXAR 1.1.1.1",
+      protonVpn: "PROTON VPN",
+      urbanVpn: "URBAN VPN",
+      dragLeague: "Arraste para reordenar",
+      moveLeagueUp: "Subir categoria",
+      moveLeagueDown: "Descer categoria",
+      orderSaving: "Salvando ordem…",
+      orderSaved: "Ordem salva",
+      orderError: "Não foi possível salvar a ordem",
+    },
+    match: {
+      today: "HOJE",
+      watchLiveFree: "ASSISTIR AO VIVO GRÁTIS",
+      watchPreviewFree: "ASSISTIR PRÉVIA GRÁTIS",
+      watchMatch: "ASSISTIR PARTIDA",
+    },
+    watch: {
+      selectChannel: "SELECIONAR CANAL",
+      selectChannelPrompt: "Selecione um canal para assistir à partida",
+      notFound: "Partida não encontrada",
+      notFoundDesc: "A partida que você procura não existe ou não está mais disponível.",
+      backHome: "Voltar ao início",
+      backMatches: "Voltar às partidas",
+      fullscreenWithChat: "Tela cheia com chat",
+      fullscreenVideo: "Tela cheia só vídeo",
+      fullscreenVideoShort: "Só vídeo",
+      fullscreenShort: "Tela cheia",
+      exitFullscreenChat: "Sair da tela cheia",
+      hideChat: "Ocultar chat",
+      showChat: "Mostrar chat",
+      previewAvailable: "Prévia disponível",
+      chooseChannelPreview: "Escolha um canal para ver a prévia da partida",
+      streamAvailableSoon: "A transmissão estará disponível quando a partida começar",
+      kickoffIn: "Começa em",
+      kickoffNow: "Começando…",
+      noStreams: "Sinal indisponível",
+      noStreamsDesc:
+        "Este sinal não está disponível agora. Tente outro player ou tente novamente em alguns minutos.",
+      retryStream: "Tentar novamente",
+      viewers: "assistindo",
+      netModalTitle: "NÃO ESTÁ VENDO A PARTIDA?",
+      netModalBody:
+        "Se a tela estiver preta ou a partida não carregar, instalar o Cloudflare 1.1.1.1 geralmente resolve na hora.",
+      netModalSafe:
+        "100% seguro e muito fácil de instalar — grátis, sem conta e em menos de 1 minuto.",
+      netModalCta: "BAIXAR 1.1.1.1",
+    },
+    player: {
+      playerOne: "PLAYER 3",
+      playerTwo: "PLAYER 3",
+      playerThree: "PLAYER 4",
+      playerFour: "PLAYER 4",
+      playerFourPc: "PLAYER 4 (PC)",
+      playerFive: "PLAYER 5 (PC)",
+      playerSix: "PLAYER 2",
+      playerTwoB: "PLAYER 1",
+      playerSeven: "PLAYER 7",
+      availableChannels: "CANAIS DISPONÍVEIS",
+      openSignalNewTab: "Abrir este sinal em outra aba",
+      noChannels: "Não há canais disponíveis para esta partida.",
+      loadingStream: "Carregando stream...",
+      externalLoadTimeout: "O provedor não confirmou o carregamento. Você pode tentar novamente ou escolher outro canal ou player.",
+      errorLoading: "Sinal temporariamente fora do ar",
+      tryAnotherChannel:
+        "O provedor bloqueou ou cortou o sinal. Tente outro player ou canal, ou tente novamente em alguns minutos.",
+      retry: "Tentar novamente",
+      reload: "Recarregar",
+      live: "AO VIVO",
+      adBlockerTip: "Pop-ups abrindo? Use um bloqueador de anúncios para evitá-los",
+      quality: "QUALIDADE",
+      autoQuality: "Automática",
+      volume: "VOLUME",
+      mute: "Silenciar",
+      unmute: "Ativar som",
+    },
+    chat: {
+      title: "CHAT AO VIVO",
+      nickPrompt: "Escolha um nick para conversar",
+      nickPlaceholder: "Seu nick",
+      changeNick: "Mudar nick",
+      saveNick: "Salvar nick",
+      cancelNickChange: "Cancelar",
+      readOnlyNotice: "Você pode ler sem entrar. Escolha um nick para escrever.",
+      nickColor: "Cor do nome",
+      textColor: "Cor da mensagem",
+      invalidNick: "Use até 20 letras, números, espaços, hífens ou underline.",
+      colors: {
+        white: "Branco", lime: "Lima", yellow: "Amarelo", lemon: "Limão",
+        gold: "Dourado", amber: "Âmbar", orange: "Laranja", peach: "Pêssego",
+        coral: "Coral", salmon: "Salmão", red: "Vermelho", raspberry: "Framboesa",
+        magenta: "Magenta", fuchsia: "Fúcsia", pink: "Rosa", lavender: "Lavanda",
+        violet: "Violeta", purple: "Roxo", blue: "Azul", sky: "Azul-celeste",
+        cyan: "Ciano", turquoise: "Turquesa", mint: "Menta", green: "Verde",
+      },
+      enterButton: "Entrar",
+      placeholder: "Escreva uma mensagem...",
+      sendButton: "Enviar",
+      messagesEmpty: "Ainda não há mensagens. Seja o primeiro!",
+      temporaryStorageWarning: "O chat está em modo temporário: as mensagens podem ser perdidas ao sair. Verifique a configuração do MongoDB.",
+      storageUnavailable: "Não foi possível acessar o histórico do chat. Tente novamente em alguns segundos.",
+      loadError: "Não foi possível carregar o chat. Verifique sua conexão e tente novamente.",
+      sendError: "Não foi possível enviar a mensagem. Verifique sua conexão e tente novamente.",
+      rateLimit: "Aguarde alguns segundos antes de enviar outra mensagem.",
+    },
+    search: {
+      placeholder: "Buscar time...",
+      searching: "Buscando...",
+      noResults: "Nenhuma partida encontrada",
+    },
+    leagues: {
+      title: "LIGAS",
+      countries: "PAÍSES",
+      positions: "CLASSIFICAÇÃO",
+      selectLeague: "Selecione uma liga para ver a classificação",
+      loading: "Carregando classificação...",
+      noStandings: "SEM CLASSIFICAÇÃO DISPONÍVEL",
+      noStandingsDesc: "Este torneio não tem tabela de classificação disponível.",
+      noBracket: "SEM CHAVES DISPONÍVEIS",
+      winner: "VENCEDOR",
+      penalties: "PÊNALTIS",
+      decidedByPenalties: "DECIDIDO NOS PÊNALTIS",
+      aggregate: "AGREGADO",
+      draw: "EMPATE",
+      team: "TIME",
+      gp: "PJ",
+      g: "V",
+      e: "E",
+      p: "D",
+      gol: "GOL",
+      gd: "SG",
+      form: "ÚLTIMOS",
+      pts: "PTS",
+      general: "GERAL",
+      anual: "ANUAL",
+      backHome: "Voltar ao início",
+      countryNames: {
+        Internacional: "Internacional",
+        Argentina: "Argentina",
+        Brasil: "Brasil",
+        Uruguay: "Uruguai",
+        Chile: "Chile",
+        Colombia: "Colômbia",
+        "Perú": "Peru",
+        Ecuador: "Equador",
+        "España": "Espanha",
+        Inglaterra: "Inglaterra",
+        Alemania: "Alemanha",
+        Italia: "Itália",
+        "Estados Unidos": "Estados Unidos",
+        Europa: "Europa",
+      },
+      tabNames: {
+        Clausura: "Clausura",
+        Apertura: "Abertura",
+        Anual: "Anual",
+        "Fase de grupos": "Fase de grupos",
+      },
+    },
+    lpf: {
+      nav: "LPF Play",
+      badge: "Canais argentinos",
+      title: "LPF PLAY",
+      subtitle: "Todos os players da LPF Play em um só lugar, sem sair do site.",
+      nowPlaying: "Ao vivo agora",
+      noChannel: "Sem canal",
+      channels: "Canais",
+      sources: "Fontes",
+      sourceLabel: "Fonte",
+      live: "Ao vivo",
+      matches: "Partidas",
+      scheduled: "Programado",
+      finished: "Finalizado",
+      loading: "Carregando canais...",
+      loadingMatches: "Carregando partidas...",
+      loadingStream: "Conectando sinal...",
+      unavailable: "Sinal indisponível",
+      unavailableDesc: "Este canal não está transmitindo agora. Tente outro.",
+      sourcesAtKickoff:
+        "As fontes desta partida aparecem quando a transmissão começa. Atualiza sozinho.",
+      patienceNotice:
+        "A transmissão pode demorar alguns minutos para começar. Tenha paciência, atualiza sozinho.",
+      fullscreen: "Ver partida e chat em tela cheia",
+      exitFullscreen: "Sair da tela cheia",
+      empty: "Nenhum canal disponível",
+      emptyDesc: "A fonte ainda não publicou players da LPF Play.",
+      helperTitle: "Não encontra sua partida?",
+      helperDesc:
+        "Cada partida tem seu próprio player. Se a que você procura não aparece em uma competição, tente as outras: elas costumam dividir as partidas entre os canais.",
+      error: "Não foi possível carregar os canais",
+      errorDesc: "Verifique sua conexão e tente novamente.",
+      retry: "Tentar novamente",
+    },
+    combat: {
+      nav: "BOXE",
+      nowPlaying: "Luta em andamento",
+      noFight: "Sem luta",
+      sources: "Fontes",
+      sourceLabel: "Fonte",
+      live: "Ao vivo",
+      fights: "Lutas",
+      scheduled: "Programada",
+      finished: "Finalizada",
+      loadingMatches: "Carregando lutas...",
+      loadingStream: "Conectando sinal...",
+      unavailable: "Sinal indisponível",
+      unavailableDesc: "Esta luta não está transmitindo agora. Tente outra.",
+      sourcesAtFight:
+        "Os players desta luta aparecem quando a transmissão começa. Atualiza sozinho.",
+      fullscreen: "Ver luta e chat em tela cheia",
+      exitFullscreen: "Sair da tela cheia",
+      empty: "Nenhuma luta disponível",
+      emptyDesc: "A fonte ainda não publicou eventos de boxe ou MMA.",
+      error: "Não foi possível carregar as lutas",
+      errorDesc: "Verifique sua conexão e tente novamente.",
+      retry: "Tentar novamente",
+    },
+    motor: {
+      nav: "AUTOMOBILISMO",
+      nowPlaying: "Sessão em andamento",
+      noEvent: "Sem sessão",
+      sources: "Fontes",
+      sourceLabel: "Fonte",
+      live: "Ao vivo",
+      events: "Sessões",
+      scheduled: "Programada",
+      finished: "Finalizada",
+      loadingMatches: "Carregando corridas",
+      loadingStream: "Conectando sinal...",
+      unavailable: "Sinal indisponível",
+      unavailableDesc: "Esta sessão não está transmitindo agora. Tente outra.",
+      sourcesAtEvent:
+        "Os players desta sessão aparecem quando a transmissão começa. Atualiza sozinho.",
+      patienceNotice:
+        "A transmissão pode demorar alguns minutos para começar. Tenha paciência, atualiza sozinho.",
+      fullscreen: "Ver sessão e chat em tela cheia",
+      exitFullscreen: "Sair da tela cheia",
+      empty: "Nenhuma sessão disponível",
+      emptyDesc: "A fonte ainda não publicou eventos de automobilismo.",
+      error: "Não foi possível carregar as sessões",
+      errorDesc: "Verifique sua conexão e tente novamente.",
+      retry: "Tentar novamente",
+    },
+    nba: {
+      nav: "BASQUETE",
+      nowPlaying: "Jogo em andamento",
+      noMatch: "Sem jogo",
+      sources: "Fontes",
+      sourceLabel: "Fonte",
+      live: "Ao vivo",
+      matches: "Jogos",
+      scheduled: "Programado",
+      finished: "Finalizado",
+      loadingMatches: "Carregando jogos...",
+      loadingStream: "Conectando sinal...",
+      unavailable: "Sinal indisponível",
+      unavailableDesc: "Este jogo não está transmitindo agora. Tente outro.",
+      sourcesAtKickoff:
+        "Os players deste jogo aparecem quando a transmissão começa. Atualiza sozinho.",
+      patienceNotice:
+        "A transmissão pode demorar alguns minutos para começar. Tenha paciência, atualiza sozinho.",
+      fullscreen: "Ver jogo e chat em tela cheia",
+      exitFullscreen: "Sair da tela cheia",
+      empty: "Nenhum jogo disponível",
+      emptyDesc: "A fonte ainda não publicou jogos de basquete.",
+      error: "Não foi possível carregar os jogos",
+      errorDesc: "Verifique sua conexão e tente novamente.",
+      retry: "Tentar novamente",
+    },
+    tennis: {
+      nav: "Tênis",
+      nowPlaying: "Partida em andamento",
+      noMatch: "Sem partida",
+      sources: "Fontes",
+      sourceLabel: "Fonte",
+      live: "Ao vivo",
+      matches: "Partidas",
+      scheduled: "Programado",
+      finished: "Finalizado",
+      loadingMatches: "Carregando tênis",
+      loadingStream: "Conectando sinal...",
+      unavailable: "Sinal indisponível",
+      unavailableDesc: "Esta partida não está transmitindo agora. Tente outra.",
+      sourcesAtKickoff:
+        "Os players desta partida aparecem quando a transmissão começa. Atualiza sozinho.",
+      patienceNotice:
+        "A transmissão pode demorar alguns minutos para começar. Tenha paciência, atualiza sozinho.",
+      fullscreen: "Ver partida e chat em tela cheia",
+      exitFullscreen: "Sair da tela cheia",
+      empty: "Nenhuma partida disponível",
+      emptyDesc: "A fonte ainda não publicou partidas de tênis.",
+      error: "Não foi possível carregar as partidas",
+      errorDesc: "Verifique sua conexão e tente novamente.",
+      retry: "Tentar novamente",
+    },
+    canales: {
+      nav: "Canais",
+      badge: "Esportes ao vivo",
+      title: "CANAIS",
+      subtitle:
+        "ESPN, FOX Sports, TNT, TyC, DSports e os canais da LPF Play, todos em um só lugar.",
+      groupLpf: "LPF Play",
+      groupSports: "Esportes",
+      nowPlaying: "Ao vivo agora",
+      noChannel: "Sem canal",
+      channels: "Canais",
+      live: "Ao vivo",
+      loading: "Carregando canais...",
+      loadingStream: "Conectando sinal...",
+      unavailable: "Sinal indisponível",
+      unavailableDesc: "Este canal não está transmitindo agora. Tente outro.",
+      empty: "Nenhum canal disponível",
+      emptyDesc: "A fonte ainda não publicou os canais desta seção.",
+      helperTitle: "Não encontra sua partida?",
+      helperDesc:
+        "Cada canal é um sinal diferente do mesmo provedor. Se a partida que você procura não aparece em um, tente todos os outros: geralmente está em outro número.",
+      error: "Não foi possível carregar os canais",
+      errorDesc: "Verifique sua conexão e tente novamente.",
+      retry: "Tentar novamente",
+    },
+  },
 };
 
-export type Language = 'es' | 'en';
+export type Language = 'es' | 'en' | 'pt';
 export type Dictionary = typeof dictionaries['es'];
+
+/** Intl locale used for dates/times on the client. */
+export function localeFor(language: string): string {
+  if (language === "en") return "en-US";
+  if (language === "pt") return "pt-BR";
+  return "es-AR";
+}

@@ -8,6 +8,7 @@ import NetworkNotice from "@/components/ui/NetworkNotice";
 import { LIVE_STATUSES } from "@/lib/constants";
 import type { Match } from "@/lib/types";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { localeFor } from "@/i18n/dictionaries";
 import { WHISTLE_DATA_URI } from "@/lib/whistle";
 
 function subscribeToHydration() {
@@ -45,7 +46,7 @@ export default function HomeClient() {
     subscribeToHydration,
     () => {
     const options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
-      return new Date().toLocaleDateString(language === "es" ? "es-AR" : "en-US", options);
+      return new Date().toLocaleDateString(localeFor(language), options);
     },
     () => ""
   );
@@ -229,7 +230,7 @@ export default function HomeClient() {
               <span className="hidden text-[9px] font-black uppercase tracking-wider text-black/50 sm:inline sm:text-[10px]">
                 {t.home.lastUpdated}{" "}
                 <span className="tabular-nums text-black">
-                  {lastUpdated ? lastUpdated.toLocaleTimeString(language === "es" ? "es-AR" : "en-US", { hour: "2-digit", minute: "2-digit" }) : "--:--"}
+                  {lastUpdated ? lastUpdated.toLocaleTimeString(localeFor(language), { hour: "2-digit", minute: "2-digit" }) : "--:--"}
                 </span>
               </span>
 

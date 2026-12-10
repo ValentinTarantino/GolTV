@@ -41,7 +41,7 @@
   --animate-shimmer: shimmer 1.5s ease-in-out infinite;
   --animate-glow-blue: glow-pulse-blue 3s ease-in-out infinite;
   --animate-border-glow: border-glow 2s ease-in-out infinite;
-  --animate-marquee: marquee 90s linear infinite;
+  --animate-marquee: marquee 260s linear infinite;
   --animate-ball-spin: ball-spin 6s linear infinite;
 
   @keyframes slide-up {
@@ -449,37 +449,64 @@ body.watch-theater-open > main {
   }
 }
 
-/* Top ticker: diagonal plate texture + a light sweep crossing the lime bar.
-   Both are GPU transforms/gradients — zero JS cost. */
-.ticker-texture {
-  background: repeating-linear-gradient(
-    -45deg,
-    rgba(255, 255, 255, 0.03) 0,
-    rgba(255, 255, 255, 0.03) 2px,
-    transparent 2px,
-    transparent 9px
-  );
+/* Top ticker plate: deep green-black gradient with a soft lime glow
+   falling from the top edge — replaces the flat black slab. */
+.ticker-bar {
+  background:
+    radial-gradient(140% 220% at 50% -70%, rgba(192, 223, 0, 0.08), transparent 55%),
+    linear-gradient(180deg, #0e1108 0%, #070806 55%, #000000 100%);
 }
 
-/* Conveyor belt: diagonal tread bands sliding left, slower than the text
-   so it reads as a conveyor carrying the phrases. One pattern period is
-   20px, so translating exactly -20px loops seamlessly. */
-.ticker-belt {
-  /* Conveyor tread: diagonal bars on a 24px SVG tile. Translating exactly
-     one tile width (-24px) is a perfectly seamless loop — repeating CSS
-     gradients can't do that at an angle because their horizontal period
-     isn't the stop interval, which is what made the belt look stepped. */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M-6 30 L30 -6' stroke='rgba(45,105,30,0.30)' stroke-width='8' fill='none'/%3E%3C/svg%3E");
-  animation: ticker-belt 1s linear infinite;
+/* Pitch mesh: faint football-pitch lines in perspective, rising from the
+   bottom edge like a stadium cam. Pure CSS gradients + one GPU transform —
+   masked so it fades out toward the top of the bar. */
+.ticker-pitch {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 30%, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 30%, black 100%);
+}
+
+.ticker-pitch::before {
+  content: "";
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  bottom: -80%;
+  height: 260%;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(192, 223, 0, 0.18) 0,
+      rgba(192, 223, 0, 0.18) 1.5px,
+      transparent 1.5px,
+      transparent 64px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(192, 223, 0, 0.14) 0,
+      rgba(192, 223, 0, 0.14) 1.5px,
+      transparent 1.5px,
+      transparent 48px
+    );
+  transform: perspective(300px) rotateX(32deg) scale(1.15);
+  transform-origin: bottom center;
   will-change: transform;
 }
 
-@keyframes ticker-belt {
+/* Single wave line drifting across the ticker midline. The SVG is twice
+   the bar width and the path is fully periodic, so translating -50%
+   loops seamlessly. Slow enough to read as ambient motion. */
+.ticker-wave {
+  animation: ticker-wave 22s linear infinite;
+  will-change: transform;
+}
+
+@keyframes ticker-wave {
   from {
     transform: translateX(0);
   }
   to {
-    transform: translateX(-24px);
+    transform: translateX(-50%);
   }
 }
 
@@ -508,7 +535,7 @@ body.watch-theater-open > main {
 
   @media (max-width: 640px) {
     .animate-marquee {
-      animation-duration: 45s;
+      animation-duration: 130s;
     }
   }
   

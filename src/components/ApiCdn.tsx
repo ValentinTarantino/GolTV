@@ -23,6 +23,7 @@ const API_CDN_PREFIXES = [
   "/api/img",
   "/api/presence",
   "/api/viewers?",
+  "/api/ticker",
 ];
 
 let installed = false;
@@ -42,6 +43,15 @@ function installApiCdn() {
       }
       const url = new URL(input, window.location.origin);
       if (url.origin !== window.location.origin) {
+        return originalFetch(input, init);
+      }
+      // Local dev must hit the local server — routing /api/* through the
+      // production CDN worker would proxy to goltv.stream and break any
+      // endpoint that isn't deployed yet.
+      if (
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1"
+      ) {
         return originalFetch(input, init);
       }
       const target = url.pathname + url.search;

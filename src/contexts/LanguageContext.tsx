@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useSyncExternalStore } from "react";
+import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { dictionaries, Language, Dictionary } from "@/i18n/dictionaries";
 
 interface LanguageContextType {
@@ -16,7 +16,7 @@ const STORAGE_KEY = "goltv-language";
 function getSnapshot(): Language {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === "es" || saved === "en") return saved;
+    if (saved === "es" || saved === "en" || saved === "pt") return saved;
   } catch { /* ignore */ }
   return "es";
 }
@@ -34,6 +34,10 @@ function subscribeLanguage(): () => void {
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const language = useSyncExternalStore(subscribeLanguage, getSnapshot, getServerSnapshot);
   const [, forceUpdate] = useState(0);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   const setLanguage = (lang: Language) => {
     localStorage.setItem(STORAGE_KEY, lang);

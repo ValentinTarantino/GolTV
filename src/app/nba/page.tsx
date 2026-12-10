@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Maximize2, Minimize2, RefreshCw } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { localeFor } from "@/i18n/dictionaries";
 import { useTimeZone } from "@/contexts/TimeZoneContext";
 import VideoPlayer from "@/components/player/VideoPlayer";
 import ChatBox from "@/components/chat/ChatBox";
@@ -37,12 +38,12 @@ function formatTime(start: string, lang: string, timeZone: string): string {
   if (!start) return "";
   const date = new Date(start);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(lang === "es" ? "es-AR" : "en-US", {
+  return date.toLocaleString(localeFor(lang), {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: lang !== "es",
+    hour12: lang === "en",
     timeZone,
   });
 }
