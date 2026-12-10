@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Trophy, Play, Activity, Flag, Clock, CalendarDays, type LucideIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTimeZone } from "@/contexts/TimeZoneContext";
@@ -62,6 +62,66 @@ const TICKER_WAVE_PATH = (() => {
   for (let x = SEG * 2; x <= W; x += SEG) d += ` T${x} ${CY}`;
   return d;
 })();
+
+// Memoized: the ticker hide/show toggle re-renders Header on every scroll
+// direction change — without this the ~800 marquee spans get reconciled each
+// time and the collapse animation drops frames on mobile.
+const TickerMarquee = memo(function TickerMarquee({ sections }: { sections: TickerSection[] }) {
+  return (
+    <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_30px,black_calc(100%_-_30px),transparent)]">
+      <div className="animate-marquee flex h-full w-max items-center whitespace-nowrap font-black italic text-[11px] uppercase tracking-[0.14em] sm:text-[13px]">
+        {[...sections, ...sections, ...sections, ...sections].map((section, idx) => (
+          <span key={idx} className="flex items-center">
+            <span className="mx-3 flex shrink-0 items-center gap-1.5 rounded-full border border-accent-primary/70 px-2 py-0.5 text-accent-primary sm:mx-6 sm:px-2.5">
+              <section.icon size={13} strokeWidth={3} />
+              {section.label}
+            </span>
+            {section.entries.map((entry, eIdx) => (
+              <span
+                key={eIdx}
+                className="mx-4 flex items-center gap-2.5 text-white"
+                title={entry.title}
+              >
+                {entry.homeLogo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.homeLogo}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="h-[18px] w-[18px] shrink-0 object-contain"
+                  />
+                ) : null}
+                <span>
+                  {entry.mid.map(([text, hot], segIdx) =>
+                    hot ? (
+                      <span key={segIdx} className="text-[#ffd23f]">{text}</span>
+                    ) : (
+                      <span key={segIdx}>{text}</span>
+                    )
+                  )}
+                </span>
+                {entry.awayLogo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={entry.awayLogo}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="h-[18px] w-[18px] shrink-0 object-contain"
+                  />
+                ) : null}
+                {entry.tail ? <span>{entry.tail}</span> : null}
+              </span>
+            ))}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 export default function Header() {
   const { language, setLanguage, t } = useLanguage();
@@ -147,40 +207,42 @@ export default function Header() {
   // Live scoreboard entries from ESPN grouped into labeled sections
   // (EN VIVO / FINALIZADOS / HOY / MAÑANA). Empty until the first
   // /api/ticker response lands.
-  const entriesByKind = new Map<TickerMatch["kind"], TickerEntry[]>();
-  for (const match of tickerMatches) {
-    const entry: TickerEntry = {
-      homeLogo: match.homeLogo,
-      awayLogo: match.awayLogo,
-      title: `${match.home} vs ${match.away}`,
-      mid: [],
-      tail: "",
-    };
-    if (match.kind === "live" || match.kind === "ft") {
-      const score =
-        match.homeScore != null && match.awayScore != null
-          ? `${match.homeScore} - ${match.awayScore}`
-          : null;
-      entry.mid = score ? [[score, true]] : [];
-      entry.tail = match.kind === "live" && match.clock ? `${match.clock}'` : "";
-    } else {
-      entry.mid = [[(match.time ?? "").trim(), true]];
+  const tickerSections: TickerSection[] = useMemo(() => {
+    const entriesByKind = new Map<TickerMatch["kind"], TickerEntry[]>();
+    for (const match of tickerMatches) {
+      const entry: TickerEntry = {
+        homeLogo: match.homeLogo,
+        awayLogo: match.awayLogo,
+        title: `${match.home} vs ${match.away}`,
+        mid: [],
+        tail: "",
+      };
+      if (match.kind === "live" || match.kind === "ft") {
+        const score =
+          match.homeScore != null && match.awayScore != null
+            ? `${match.homeScore} - ${match.awayScore}`
+            : null;
+        entry.mid = score ? [[score, true]] : [];
+        entry.tail = match.kind === "live" && match.clock ? `${match.clock}'` : "";
+      } else {
+        entry.mid = [[(match.time ?? "").trim(), true]];
+      }
+      const list = entriesByKind.get(match.kind) ?? [];
+      list.push(entry);
+      entriesByKind.set(match.kind, list);
     }
-    const list = entriesByKind.get(match.kind) ?? [];
-    list.push(entry);
-    entriesByKind.set(match.kind, list);
-  }
 
-  const tickerSections: TickerSection[] = (
-    [
-      { kind: "live", label: tickerLabels.live, icon: Activity },
-      { kind: "ft", label: tickerLabels.final, icon: Flag },
-      { kind: "today", label: tickerLabels.today, icon: Clock },
-      { kind: "tomorrow", label: tickerLabels.tomorrow, icon: CalendarDays },
-    ] as const
-  )
-    .map((s) => ({ ...s, entries: entriesByKind.get(s.kind) ?? [] }))
-    .filter((s) => s.entries.length > 0);
+    return (
+      [
+        { kind: "live", label: tickerLabels.live, icon: Activity },
+        { kind: "ft", label: tickerLabels.final, icon: Flag },
+        { kind: "today", label: tickerLabels.today, icon: Clock },
+        { kind: "tomorrow", label: tickerLabels.tomorrow, icon: CalendarDays },
+      ] as const
+    )
+      .map((s) => ({ ...s, entries: entriesByKind.get(s.kind) ?? [] }))
+      .filter((s) => s.entries.length > 0);
+  }, [tickerMatches, tickerLabels]);
 
   return (
     <div className="sticky top-0 z-50">
@@ -188,78 +250,32 @@ export default function Header() {
           scorebug type. Collapses smoothly (height transition) when
           scrolling down. */}
       <div
-        className={`ticker-bar relative w-full overflow-hidden border-y-2 border-accent-primary text-white select-none transition-[height] duration-300 ease-out shadow-[inset_0_1px_0_rgba(192,223,0,0.14),inset_0_-1px_0_rgba(0,0,0,0.6)] [clip-path:polygon(16px_0,calc(100%_-_16px)_0,100%_100%,0_100%)] ${
+        className={`ticker-bar relative w-full overflow-hidden border-y-2 border-accent-primary text-white select-none transition-[height] duration-200 ease-out shadow-[inset_0_1px_0_rgba(192,223,0,0.14),inset_0_-1px_0_rgba(0,0,0,0.6)] [clip-path:polygon(16px_0,calc(100%_-_16px)_0,100%_100%,0_100%)] ${
           tickerHidden ? "h-0 border-y-0" : "h-[48px]"
         }`}
       >
         <div aria-hidden className="ticker-pitch pointer-events-none absolute inset-0" />
-        <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden">
-          <svg
-            viewBox="0 0 1440 52"
-            preserveAspectRatio="none"
-            className="ticker-wave h-12 w-[200%] shrink-0"
-          >
-            <path
-              d={TICKER_WAVE_PATH}
-              fill="none"
-              stroke="rgba(75,145,50,0.45)"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-        <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_30px,black_calc(100%_-_30px),transparent)]">
-          <div className="animate-marquee flex h-full w-max items-center whitespace-nowrap font-black italic text-[11px] uppercase tracking-[0.14em] sm:text-[13px]">
-            {[...tickerSections, ...tickerSections, ...tickerSections, ...tickerSections].map((section, idx) => (
-              <span key={idx} className="flex items-center">
-                <span className="mx-3 flex shrink-0 items-center gap-1.5 rounded-full border border-accent-primary/70 px-2 py-0.5 text-accent-primary sm:mx-6 sm:px-2.5">
-                  <section.icon size={13} strokeWidth={3} />
-                  {section.label}
-                </span>
-                {section.entries.map((entry, eIdx) => (
-                  <span
-                    key={eIdx}
-                    className="mx-4 flex items-center gap-2.5 text-white"
-                    title={entry.title}
-                  >
-                    {entry.homeLogo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={entry.homeLogo}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="h-[18px] w-[18px] shrink-0 object-contain"
-                      />
-                    ) : null}
-                    <span>
-                      {entry.mid.map(([text, hot], segIdx) =>
-                        hot ? (
-                          <span key={segIdx} className="text-[#ffd23f]">{text}</span>
-                        ) : (
-                          <span key={segIdx}>{text}</span>
-                        )
-                      )}
-                    </span>
-                    {entry.awayLogo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={entry.awayLogo}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="h-[18px] w-[18px] shrink-0 object-contain"
-                      />
-                    ) : null}
-                    {entry.tail ? <span>{entry.tail}</span> : null}
-                  </span>
-                ))}
-              </span>
-            ))}
+        {/* The wave animates on a plain div — CSS transforms on the root
+            <svg> element are unreliable on mobile Safari and left the line
+            frozen there. */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="ticker-wave flex h-full w-[200%] items-center">
+            <svg
+              viewBox="0 0 1440 52"
+              preserveAspectRatio="none"
+              className="h-12 w-full"
+            >
+              <path
+                d={TICKER_WAVE_PATH}
+                fill="none"
+                stroke="rgba(75,145,50,0.45)"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </div>
         </div>
+        <TickerMarquee sections={tickerSections} />
       </div>
 
       <header className="bg-bg-primary border-b-4 border-[#d4f527]">
