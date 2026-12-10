@@ -22,6 +22,9 @@ export interface TickerMatch {
   awayLogo: string | null;
   homeScore: number | null;
   awayScore: number | null;
+  /** Penalty shootout score when decided on pens. */
+  homePen: number | null;
+  awayPen: number | null;
   /** Running clock ("45+2") or status label for live items. */
   clock: string | null;
   /** "HH:MM" Argentina time for scheduled items. */
@@ -115,6 +118,8 @@ async function computeTickerItems(tz: string): Promise<TickerMatch[]> {
       awayLogo: event.awayLogo,
       homeScore: event.homeScore,
       awayScore: event.awayScore,
+      homePen: event.homePen,
+      awayPen: event.awayPen,
     };
     if (LIVE_STATUSES.has(event.statusShort)) {
       live.push({
@@ -153,6 +158,8 @@ async function computeTickerItems(tz: string): Promise<TickerMatch[]> {
       awayLogo: event.awayLogo,
       homeScore: event.homeScore,
       awayScore: event.awayScore,
+      homePen: event.homePen,
+      awayPen: event.awayPen,
       clock: null,
       time: kickoffTime(event.date, tz),
     }))

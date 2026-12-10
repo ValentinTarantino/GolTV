@@ -497,7 +497,14 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
         }
       }
       if (!event) continue;
-      m.score = { home: event.homeScore, away: event.awayScore };
+      m.score = {
+        home: event.homeScore,
+        away: event.awayScore,
+        penalties:
+          event.homePen != null || event.awayPen != null
+            ? { home: event.homePen, away: event.awayPen }
+            : null,
+      };
       if (event.statusShort === "FT") {
         m.status = { short: "FT", long: "Finalizado", elapsed: null };
       } else if (["1H", "HT", "2H", "ET"].includes(event.statusShort)) {

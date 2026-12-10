@@ -55,6 +55,9 @@ export interface EspnEvent {
   awayLogo: string | null;
   homeScore: number | null;
   awayScore: number | null;
+  /** Penalty shootout score when the match was decided on pens (null otherwise). */
+  homePen: number | null;
+  awayPen: number | null;
   /** Our status vocabulary: NS | 1H | HT | 2H | ET | FT */
   statusShort: string;
   /** "45+2" style clock, or null when there is no running clock. */
@@ -96,7 +99,7 @@ interface RawEvent {
   date?: string;
   competitions?: {
     status?: { displayClock?: string; period?: number; type?: { name?: string; state?: string; completed?: boolean } };
-    competitors?: { homeAway?: string; score?: string; team?: { displayName?: string; logo?: string } }[];
+    competitors?: { homeAway?: string; score?: string; shootoutScore?: string; team?: { displayName?: string; logo?: string } }[];
   }[];
 }
 
@@ -117,6 +120,8 @@ function parseEvent(raw: RawEvent): EspnEvent | null {
     awayLogo: away.team.logo ?? null,
     homeScore: toScore(home.score),
     awayScore: toScore(away.score),
+    homePen: toScore(home.shootoutScore),
+    awayPen: toScore(away.shootoutScore),
     statusShort: mapStatus(comp?.status?.type, comp?.status?.period),
     elapsed: normalizeClock(comp?.status?.displayClock),
   };

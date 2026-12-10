@@ -16,6 +16,8 @@ export interface League {
 export interface MatchScore {
   home: number | null;
   away: number | null;
+  /** Penalty shootout score when the match was decided on pens. */
+  penalties?: { home: number | null; away: number | null } | null;
 }
 
 export type MatchStatusShort =

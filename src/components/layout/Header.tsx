@@ -28,6 +28,8 @@ interface TickerMatch {
   awayLogo: string | null;
   homeScore: number | null;
   awayScore: number | null;
+  homePen: number | null;
+  awayPen: number | null;
   clock: string | null;
   time: string | null;
 }
@@ -218,12 +220,22 @@ export default function Header() {
         tail: "",
       };
       if (match.kind === "live" || match.kind === "ft") {
+        // Matches decided on penalties show the shootout score, not the
+        // 0-0 regulation result.
+        const onPens = match.homePen != null || match.awayPen != null;
         const score =
-          match.homeScore != null && match.awayScore != null
-            ? `${match.homeScore} - ${match.awayScore}`
-            : null;
+          onPens && match.homePen != null && match.awayPen != null
+            ? `${match.homePen} - ${match.awayPen}`
+            : match.homeScore != null && match.awayScore != null
+              ? `${match.homeScore} - ${match.awayScore}`
+              : null;
         entry.mid = score ? [[score, true]] : [];
-        entry.tail = match.kind === "live" && match.clock ? `${match.clock}'` : "";
+        entry.tail =
+          match.kind === "live" && match.clock
+            ? `${match.clock}'`
+            : onPens
+              ? "PEN"
+              : "";
       } else {
         entry.mid = [[(match.time ?? "").trim(), true]];
       }

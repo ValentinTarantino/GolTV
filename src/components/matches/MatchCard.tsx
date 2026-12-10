@@ -40,6 +40,12 @@ export default function MatchCard({ match, prioritizeLogos = false }: MatchCardP
   const finished = isFinished(match.status.short);
   const upcoming = isUpcoming(match.status.short);
   const viewable = isViewable(match.status.short, match.timestamp);
+  // Matches decided on penalties show the shootout score, not the 0-0
+  // regulation result.
+  const pens = finished ? match.score.penalties : null;
+  const pensComplete = pens?.home != null && pens?.away != null;
+  const scoreHome = pensComplete ? pens.home : match.score.home;
+  const scoreAway = pensComplete ? pens.away : match.score.away;
 
   // Agenda fixtures resolve server-side from the match id; only the preferred
   // player travels in the URL.
@@ -119,15 +125,20 @@ export default function MatchCard({ match, prioritizeLogos = false }: MatchCardP
 
         {/* Score / Status */}
         <div className="flex flex-col items-center gap-1 sm:gap-1.5 flex-shrink-0 min-w-[70px] sm:min-w-[88px]">
-          {(live || finished) && match.score.home != null && match.score.away != null && (
-            <div className="flex items-center gap-2 sm:gap-3">
-              <span className={`text-xl font-black tabular-nums sm:text-[22px] ${live ? "text-accent-primary" : "text-white"}`}>
-                {match.score.home}
-              </span>
-              <span className="text-xs sm:text-sm font-bold text-white/40">-</span>
-              <span className={`text-xl font-black tabular-nums sm:text-[22px] ${live ? "text-accent-primary" : "text-white"}`}>
-                {match.score.away}
-              </span>
+          {(live || finished) && scoreHome != null && scoreAway != null && (
+            <div className="flex flex-col items-center">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <span className={`text-xl font-black tabular-nums sm:text-[22px] ${live ? "text-accent-primary" : "text-white"}`}>
+                  {scoreHome}
+                </span>
+                <span className="text-xs sm:text-sm font-bold text-white/40">-</span>
+                <span className={`text-xl font-black tabular-nums sm:text-[22px] ${live ? "text-accent-primary" : "text-white"}`}>
+                  {scoreAway}
+                </span>
+              </div>
+              {pensComplete && (
+                <span className="text-[9px] font-black uppercase tracking-wider text-accent-primary sm:text-[10px]">PEN</span>
+              )}
             </div>
           )}
 
