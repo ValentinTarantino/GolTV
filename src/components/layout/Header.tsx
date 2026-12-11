@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Trophy, Play, Activity, Flag, Clock, CalendarDays, type LucideIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTimeZone } from "@/contexts/TimeZoneContext";
@@ -184,11 +184,15 @@ export default function Header() {
   const isActive = (href: string) => pathname === href || pathname?.startsWith(`${href}/`) === true;
   const [tickerHidden, setTickerHidden] = useState(false);
   // The localStorage seed only exists on the client — rendering it during
-  // hydration mismatches the server HTML. Gate the marquee contents behind
-  // mount: SSR and first client render are both empty, then the seed
-  // paints one commit later (still instant, no hydration error).
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  // hydration mismatches the server HTML. useSyncExternalStore is the
+  // hydration-safe mount check: server + first client render see `false`,
+  // then React re-reads the client snapshot (`true`) — the seed still
+  // paints instantly without a hydration error.
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   // Hide the marquee ticker while scrolling down, bring it back on scroll up
   // or near the top — same pattern as mobile browser chrome.

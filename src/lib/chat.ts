@@ -35,7 +35,7 @@ let msgCounter = 0;
 // never waits on this — the memory mirror + SSE publish happen first.
 const MONGO_FLUSH_MS = 2000;
 const MONGO_FLUSH_MAX = 100;
-let pendingMongoDocs: ChatMessage[] = [];
+const pendingMongoDocs: ChatMessage[] = [];
 let mongoFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function scheduleMongoFlush() {

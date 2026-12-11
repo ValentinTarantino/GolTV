@@ -269,19 +269,15 @@ export class ChatRoom {
   }
 
   // --- WebSocket hibernation handlers ---
+  // Clients never send chat data — messages go through the POST route so
+  // admin sessions, bans and rate limits are enforced by Next.js. The
+  // runtime passes (ws, ...args) but nothing here needs them.
 
-  webSocketMessage(_ws: WebSocket, _message: string | ArrayBuffer): void {
-    // Clients never send chat data — messages go through the POST route so
-    // admin sessions, bans and rate limits are enforced by Next.js.
-  }
+  webSocketMessage(): void {}
 
-  webSocketClose(_ws: WebSocket, _code: number, _reason: string, _wasClean: boolean): void {
-    // Nothing to clean: sockets are tracked by the runtime.
-  }
+  webSocketClose(): void {}
 
-  webSocketError(_ws: WebSocket, _error: unknown): void {
-    // Same — the runtime drops the socket on its own.
-  }
+  webSocketError(): void {}
 
   private broadcast(frame: unknown): void {
     const data = JSON.stringify(frame);

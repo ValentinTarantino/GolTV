@@ -94,7 +94,7 @@ function roomStub(env: Env, matchId: string, path: string, request: Request) {
   return stub.fetch(new Request(url.toString(), request));
 }
 
-export default {
+const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const parts = url.pathname.split("/").filter(Boolean);
@@ -158,3 +158,5 @@ export default {
     return new Response("Not found", { status: 404 });
   },
 };
+
+export default worker;
