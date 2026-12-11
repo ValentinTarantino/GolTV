@@ -175,6 +175,35 @@ async function handleProxy(request: NextRequest) {
 
     const contentType = response.headers.get("content-type") || "text/html";
 
+    // Binary bodies (JS, CSS, images, fonts) never need the ad-strip/URL
+    // rewrites — only text/html does. Streaming them straight through avoids
+    // buffering multi-MB bodies as strings in memory (and the UTF-8 decode
+    // that could corrupt them), which was the pod's biggest RAM/CPU spike.
+    if (!contentType.includes("text/html")) {
+      const responseHeaders = new Headers();
+      response.headers.forEach((value, key) => {
+        if (!['x-frame-options', 'content-security-policy', 'x-content-type-options', 'strict-transport-security', 'referrer-policy'].includes(key.toLowerCase())) {
+          responseHeaders.set(key, value);
+        }
+      });
+      responseHeaders.set("Access-Control-Allow-Origin", "*");
+      responseHeaders.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+      responseHeaders.set("Access-Control-Allow-Headers", "*");
+      responseHeaders.set("Access-Control-Max-Age", "86400");
+      responseHeaders.set("X-Frame-Options", "ALLOWALL");
+      responseHeaders.set("Content-Security-Policy", "frame-ancestors *;");
+      responseHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate");
+      // Keep content-encoding: the streamed body is still upstream-encoded
+      // and the client needs the header to decode it. Length may be stale
+      // for transformed responses, so drop it and let the runtime recompute.
+      responseHeaders.delete("content-length");
+
+      return new NextResponse(response.body, {
+        status: response.status,
+        headers: responseHeaders,
+      });
+    }
+
     // Only text is ever processed; a binary or huge body would just sit in
     // memory on the server until the function times out.
     const declaredLength = Number(response.headers.get("content-length") ?? "0");
