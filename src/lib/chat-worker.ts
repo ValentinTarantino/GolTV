@@ -65,12 +65,20 @@ export async function ingestChatMessage(
   }
 }
 
-/** Tells the room's Durable Object to drop a message (admin delete). */
-export async function deleteChatWorkerMessage(matchId: string, messageId: string): Promise<void> {
+/**
+ * Tells the room's Durable Object to drop a message (admin delete).
+ * Returns whether the room actually held it — messages posted after the
+ * migration live only in the DO, so the local store alone reports
+ * "not found" for them.
+ */
+export async function deleteChatWorkerMessage(
+  matchId: string,
+  messageId: string
+): Promise<boolean> {
   const base = ingestUrl();
-  if (!base) return;
+  if (!base) return false;
   try {
-    await fetch(`${base}/rooms/${encodeURIComponent(matchId)}/delete`, {
+    const res = await fetch(`${base}/rooms/${encodeURIComponent(matchId)}/delete`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -79,8 +87,10 @@ export async function deleteChatWorkerMessage(matchId: string, messageId: string
       body: JSON.stringify({ messageId }),
       signal: AbortSignal.timeout(5000),
     });
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as { deleted?: boolean } | null;
+    return data?.deleted === true;
   } catch {
-    // The local tombstone still protects readers on the legacy path; live
-    // clients on the worker pick the delete up on their next history read.
+    return false;
   }
 }

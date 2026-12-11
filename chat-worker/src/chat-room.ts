@@ -60,12 +60,14 @@ interface ChatMessage {
 const NICK_RE = /^[a-zA-Z0-9 _-]{1,20}$/;
 const PALETTE_RE = /^#[0-9a-fA-F]{6}$/;
 
-// Keep in sync with isChatPaletteColor in src/lib/chat-colors.ts — the DO
+// Keep in sync with CHAT_COLOR_OPTIONS in src/lib/chat-colors.ts — the DO
 // re-validates because the ingest endpoint is secret-guarded but the data
 // still crosses a trust boundary.
 const PALETTE_COLORS = new Set([
-  "#ccff00", "#00ff00", "#ffff00", "#ff8800", "#ff0000", "#ff00ff",
-  "#8800ff", "#0088ff", "#00ffff", "#ffffff",
+  "#ffffff", "#ccff00", "#ffff00", "#e5ff66", "#ffd700", "#ffbf00",
+  "#ff8800", "#ffb86b", "#ff7f50", "#ff9b93", "#ff5555", "#ff5c8a",
+  "#ff00ff", "#ff66cc", "#ffb3e6", "#c4b5fd", "#a78bfa", "#c084fc",
+  "#6699ff", "#38bdf8", "#00ffff", "#2dd4bf", "#86efac", "#00ff00",
 ]);
 
 function sanitizeText(input: string): string {
