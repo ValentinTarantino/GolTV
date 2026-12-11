@@ -30,6 +30,35 @@ const BANNED_IPS_KEY = "chat:banned_ips";
 
 let msgCounter = 0;
 
+// Chat writes are buffered and flushed with insertMany: at high volume a
+// per-message insertOne was the main Atlas write load. Viewer delivery
+// never waits on this — the memory mirror + SSE publish happen first.
+const MONGO_FLUSH_MS = 2000;
+const MONGO_FLUSH_MAX = 100;
+let pendingMongoDocs: ChatMessage[] = [];
+let mongoFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleMongoFlush() {
+  if (mongoFlushTimer) return;
+  mongoFlushTimer = setTimeout(() => {
+    mongoFlushTimer = null;
+    void flushMongoChatDocs();
+  }, MONGO_FLUSH_MS);
+  mongoFlushTimer.unref?.();
+}
+
+async function flushMongoChatDocs(): Promise<void> {
+  if (!pendingMongoDocs.length) return;
+  const docs = pendingMongoDocs.splice(0, pendingMongoDocs.length);
+  const collection = await getChatCollection();
+  if (!collection) return; // memory mirror already holds them
+  try {
+    await collection.insertMany(docs, { ordered: false });
+  } catch (error) {
+    console.warn("[chat] MongoDB batch insert error (messages already delivered):", error);
+  }
+}
+
 function sanitizeText(input: string): string {
   // Messages are rendered as React text nodes (auto-escaped), so stripping
   // markup is enough; entity-escaping here would double-escape on screen.
@@ -68,6 +97,14 @@ async function canSend(nick: string): Promise<boolean> {
   const key = `${CHAT_RATE_LIMIT_KEY}:${nick}`;
   const count = await incrementCounter(key, RATE_LIMIT_MS);
   return count === 1;
+}
+
+/**
+ * Rate-limit gate for the worker-forwarded POST path, which skips
+ * addChatMessage (and its internal canSend) entirely.
+ */
+export async function consumeChatSendQuota(nick: string): Promise<boolean> {
+  return canSend(nick);
 }
 
 async function getMessagesFromCache(matchId: string): Promise<ChatMessage[]> {
@@ -243,20 +280,36 @@ export async function getBannedIPList(): Promise<string[]> {
 }
 
 export async function getChatMessages(matchId: string, offset: number): Promise<ChatMessage[]> {
+  // Incremental polls (offset > 0) are served entirely from the in-memory
+  // mirror: the Mongo find used to run anyway and its result was thrown
+  // away, so every viewer poll burned a useless Atlas query.
+  if (offset > 0) {
+    const messages = await getMessagesFromCache(matchId);
+    return messages.filter((m) => m.ts >= offset);
+  }
+
+  // Flush pending writes first so a fresh joiner sees messages posted in
+  // the last flush window instead of waiting for the next batch.
+  await flushMongoChatDocs();
   const collection = await getChatCollection();
   
   // Try MongoDB first
   if (collection) {
     try {
+      // History reads return only the recent window: the client renders a
+      // tail anyway, and an uncapped find grew with every message ever
+      // posted to the match.
       const messages = await collection
-        .find({ matchId, ts: { $gte: offset } })
-        .sort({ ts: 1 })
+        .find({ matchId })
+        .sort({ ts: -1 })
+        .limit(MAX_MESSAGES_PER_MATCH)
         .toArray();
+      messages.reverse();
       
       // If we got messages from MongoDB, also update cache for fallback —
       // but only on a full read (offset 0): a paged read would overwrite the
       // fallback store with a partial tail.
-      if (messages.length > 0 && offset === 0) {
+      if (messages.length > 0) {
         const chatMessages = messages.map(({ id, matchId: mid, nick, text, ts, ip, nickColor, textColor, isAdmin, replyTo }) => ({
           id,
           matchId: mid,
@@ -376,9 +429,9 @@ export async function addChatMessage(
 
   const collection = await getChatCollection();
   if (collection) {
-    void collection.insertOne(msg).catch((error) => {
-      console.warn("[chat] MongoDB insert error (message already delivered):", error);
-    });
+    pendingMongoDocs.push(msg);
+    if (pendingMongoDocs.length >= MONGO_FLUSH_MAX) void flushMongoChatDocs();
+    else scheduleMongoFlush();
     return { ok: true, persistent: true, message: msg };
   }
 

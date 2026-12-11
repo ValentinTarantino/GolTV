@@ -22,7 +22,7 @@ function getClientIP(request: Request): string {
 
 /**
  * Server-Sent Events feed for live chat. One long-lived GET per viewer
- * replaces the 3s poll for new messages: the POST path publishes into
+ * replaces frequent polling for new messages: the POST path publishes into
  * `chat-events` (in-process emitter + optional Mongo change stream), and
  * this route forwards them as `message` events. Heartbeat comments keep
  * proxies from idling the connection out; clients still keep their slow

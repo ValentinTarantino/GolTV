@@ -6,12 +6,30 @@ jest.mock("@/contexts/LanguageContext", () => ({ useLanguage: () => ({ t: dictio
 
 const t = dictionaries.es.chat;
 const originalFetch = global.fetch;
+const originalWebSocket = (global as { WebSocket?: unknown }).WebSocket;
+const CHAT_BASE = "https://goltv-chat.zaheil444.workers.dev";
+
+// jsdom has no real WebSocket: a stub that never opens keeps wsOpenRef
+// false so the adaptive poll fallback keeps running exactly like before.
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  readyState = 0;
+  constructor(public url: string) { FakeWebSocket.instances.push(this); }
+  close() { /* Intentionally silent: no onclose, so no reconnect timers. */ }
+  send() {}
+}
 const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
 const first = { id: "first", nick: "OtroHincha", text: "¡Vamos equipo!", ts: 1, nickColor: "#00ffff", textColor: "#ff8800" };
 
 describe("public chat and message colors", () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    FakeWebSocket.instances = [];
+    (global as { WebSocket?: unknown }).WebSocket = FakeWebSocket;
     localStorage.clear();
     sessionStorage.clear();
     Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: jest.fn() });
@@ -24,6 +42,7 @@ describe("public chat and message colors", () => {
   });
   afterEach(() => {
     global.fetch = originalFetch;
+    (global as { WebSocket?: unknown }).WebSocket = originalWebSocket;
     jest.useRealTimers();
     if (originalScroll) Object.defineProperty(HTMLElement.prototype, "scrollTo", originalScroll);
     else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
@@ -42,11 +61,11 @@ describe("public chat and message colors", () => {
     expect(screen.queryByLabelText(t.placeholder)).not.toBeInTheDocument();
     expect(screen.getByText("OtroHincha")).toHaveStyle({ color: "#00ffff" });
     expect(screen.getByText(": ¡Vamos equipo!")).toHaveStyle({ color: "#ff8800" });
-    await act(async () => { jest.advanceTimersByTime(3000); });
+    await act(async () => { jest.advanceTimersByTime(8000); });
     // Filter out admin session calls
     const chatCalls = jest.mocked(global.fetch).mock.calls.filter(call => call[0] !== "/api/admin/session");
     expect(chatCalls).toHaveLength(2);
-    expect(chatCalls[1][0]).toBe("/api/chat?matchId=123&offset=1");
+    expect(chatCalls[1][0]).toBe(`${CHAT_BASE}/rooms/123/messages?offset=1`);
   });
 
   it("keeps reading history on joining, saves preferences and sends both selected colors", async () => {
@@ -144,7 +163,7 @@ describe("public chat and message colors", () => {
     rerender(<ChatBox matchId="456" />);
     await loadMessages();
     expect(screen.getByRole("log")).not.toHaveTextContent(first.text);
-    expect(global.fetch).toHaveBeenLastCalledWith("/api/chat?matchId=456&offset=0", { cache: "no-store" });
+    expect(global.fetch).toHaveBeenLastCalledWith(`${CHAT_BASE}/rooms/456/messages?offset=0`, { cache: "no-store" });
   });
 
   it("removes a deleted message immediately and keeps the poll from bringing it back", async () => {
@@ -168,7 +187,7 @@ describe("public chat and message colors", () => {
     await act(async () => { fireEvent.click(screen.getByTitle("Borrar mensaje")); });
     expect(screen.getByRole("log")).not.toHaveTextContent(first.text);
 
-    await act(async () => { jest.advanceTimersByTime(3000); });
+    await act(async () => { jest.advanceTimersByTime(8000); });
     expect(screen.getByRole("log")).not.toHaveTextContent(first.text);
   });
 
@@ -210,7 +229,7 @@ describe("public chat and message colors", () => {
 
     // The admin deletes it elsewhere: the next poll exposes the tombstone.
     deleted = [first.id];
-    await act(async () => { jest.advanceTimersByTime(3000); });
+    await act(async () => { jest.advanceTimersByTime(8000); });
 
     expect(screen.getByRole("log")).not.toHaveTextContent(first.text);
   });

@@ -500,10 +500,9 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
       m.score = {
         home: event.homeScore,
         away: event.awayScore,
-        penalties:
-          event.homePen != null || event.awayPen != null
-            ? { home: event.homePen, away: event.awayPen }
-            : null,
+        ...(event.homePen != null || event.awayPen != null
+          ? { penalties: { home: event.homePen, away: event.awayPen } }
+          : {}),
       };
       if (event.statusShort === "FT") {
         m.status = { short: "FT", long: "Finalizado", elapsed: null };

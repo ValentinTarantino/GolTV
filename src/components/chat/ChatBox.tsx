@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { MessageSquare, Pencil, Send, Reply, Trash2 } from "lucide-react";
+import { MessageSquare, Pencil, Send, Reply, Trash2, UserPlus } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { DEFAULT_CHAT_COLORS, isChatColor, isChatPaletteColor, type ChatColors } from "@/lib/chat-colors";
 import { getAdminSession, setAdminFlag } from "@/lib/admin";
@@ -16,8 +16,17 @@ interface ChatBoxProps {
 const NICK_KEY = "goltv-chat-nick";
 const NICK_COLOR_KEY = "goltv-chat-nick-color";
 const TEXT_COLOR_KEY = "goltv-chat-text-color";
-const POLL_FAST_MS = 3000;
-const POLL_SLOW_MS = 15000;
+const POLL_FAST_MS = 8000;
+const POLL_SLOW_MS = 20000;
+/** The DOM only ever needs the recent tail: without a cap a busy match
+    accumulates thousands of nodes and scroll/render crawls on weak devices. */
+const MAX_CLIENT_MESSAGES = 300;
+// Reads (history + live) go straight to the goltv-chat worker — its
+// Durable Objects fan out over WebSocket and hibernate when idle, so the
+// Next.js pod never holds chat sockets. Writes still POST to /api/chat,
+// which forwards to the worker after ban/admin/rate-limit checks.
+const CHAT_BASE_URL = (process.env.NEXT_PUBLIC_CHAT_URL ?? "https://goltv-chat.zaheil444.workers.dev").replace(/\/+$/, "");
+const CHAT_WS_URL = CHAT_BASE_URL.replace(/^http/, "ws");
 /** Poll fast for this long after the last chat activity, then back off. */
 const ACTIVE_WINDOW_MS = 60_000;
 const PRESENCE_BEAT_MS = 60_000;
@@ -31,6 +40,9 @@ function savePreference(key: string, value: string) {
   try { localStorage.setItem(key, value); }
   catch { /* Preferences still work for the current session. */ }
 }
+
+const capMessages = (list: ChatMessage[]) =>
+  list.length > MAX_CLIENT_MESSAGES ? list.slice(list.length - MAX_CLIENT_MESSAGES) : list;
 
 export default function ChatBox({ matchId }: ChatBoxProps) {
   return <ChatSession key={matchId} matchId={matchId} />;
@@ -68,16 +80,22 @@ function ChatSession({ matchId }: ChatBoxProps) {
   // warm, slow when it goes quiet so idle viewers stop hammering the API.
   // Seeded by the polling effect, never during render (Date.now() is impure).
   const lastActivityRef = useRef(0);
+  // True while the room WebSocket is open: the adaptive poll below only
+  // runs as a fallback for clients whose socket cannot connect, so quiet
+  // rooms stay hibernated on the Durable Object instead of being kept
+  // awake by reconciliation requests.
+  const wsOpenRef = useRef(false);
+  const kickPollRef = useRef<() => void>(() => {});
   const scrollRef = useRef<HTMLDivElement>(null);
   const nickInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (editingNick) {
+    if (editingNick || !nick) {
       nickInputRef.current?.focus();
       nickInputRef.current?.select();
     }
-  }, [editingNick]);
+  }, [editingNick, nick]);
 
   useEffect(() => {
     if (replyingTo) {
@@ -128,7 +146,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
 
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await fetch(`/api/chat?matchId=${matchId}&offset=${offsetRef.current}`, { cache: "no-store" });
+      const res = await fetch(`${CHAT_BASE_URL}/rooms/${encodeURIComponent(matchId)}/messages?offset=${offsetRef.current}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
         setError(res.status === 503 ? t.chat.storageUnavailable : t.chat.loadError);
@@ -158,7 +176,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
           );
           if (!incoming.length) return prev;
           offsetRef.current = incoming[incoming.length - 1].ts;
-          return [...prev, ...incoming];
+          return capMessages([...prev, ...incoming]);
         });
       }
     } catch {
@@ -166,30 +184,80 @@ function ChatSession({ matchId }: ChatBoxProps) {
     }
   }, [matchId, t.chat.loadError, t.chat.storageUnavailable]);
 
-  // Live delivery: the SSE feed pushes new messages the moment any viewer
-  // posts them. The adaptive poll below stays as reconciliation (deletes,
-  // missed events while the socket was down) — dedupe by id makes overlap
-  // harmless.
+  // Live delivery: the room WebSocket pushes new messages (and admin
+  // deletes) the moment they happen. Reconnects on its own with a short
+  // delay; each reconnect refetches history to cover the gap.
   useEffect(() => {
-    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
-    const source = new EventSource(`/api/chat/stream?matchId=${encodeURIComponent(matchId)}`);
-    source.addEventListener("message", (event) => {
+    if (typeof window === "undefined" || typeof WebSocket === "undefined") return;
+    let ws: WebSocket | null = null;
+    let retry: number | undefined;
+    let disposed = false;
+
+    const connect = () => {
+      if (disposed) return;
       try {
-        const incoming = JSON.parse(event.data) as ChatMessage;
-        if (!incoming?.id) return;
-        lastActivityRef.current = Date.now();
-        setMessages(prev => prev.some(message => message.id === incoming.id) ? prev : [...prev, incoming]);
-      } catch { /* Ignore malformed events. */ }
-    });
-    // EventSource reconnects on its own; no manual retry needed.
-    return () => source.close();
-  }, [matchId]);
+        ws = new WebSocket(`${CHAT_WS_URL}/rooms/${encodeURIComponent(matchId)}/ws`);
+      } catch {
+        // Content blockers (Firefox ETP, adblockers) can reject the
+        // upgrade synchronously — back off slowly and let the adaptive
+        // poll fallback keep the chat readable meanwhile.
+        wsOpenRef.current = false;
+        retry = window.setTimeout(connect, 30_000);
+        kickPollRef.current();
+        return;
+      }
+      ws.onopen = () => {
+        wsOpenRef.current = true;
+        // Catch anything posted while the socket was down, then let the
+        // poll chain know it can stand down.
+        void fetchMessages();
+      };
+      ws.onmessage = (event) => {
+        try {
+          const frame = JSON.parse(String(event.data)) as
+            | { type?: string; id?: string; message?: ChatMessage }
+            | ChatMessage;
+          if ((frame as { type?: string })?.type === "deleted") {
+            const id = (frame as { id?: string }).id;
+            if (typeof id === "string") {
+              deletedIdsRef.current.add(id);
+              setMessages(prev => prev.filter(message => message.id !== id));
+              setReplyingTo(prev => (prev?.id === id ? null : prev));
+            }
+            return;
+          }
+          const incoming = (frame as { message?: ChatMessage }).message ?? (frame as ChatMessage);
+          if (!incoming?.id) return;
+          lastActivityRef.current = Date.now();
+          setMessages(prev => prev.some(message => message.id === incoming.id) ? prev : capMessages([...prev, incoming]));
+        } catch { /* Ignore malformed frames. */ }
+      };
+      ws.onclose = () => {
+        wsOpenRef.current = false;
+        if (!disposed) {
+          retry = window.setTimeout(connect, 3000);
+          kickPollRef.current();
+        }
+      };
+      ws.onerror = () => {
+        try { ws?.close(); } catch { /* already closed */ }
+      };
+    };
+    connect();
+    return () => {
+      disposed = true;
+      wsOpenRef.current = false;
+      if (retry !== undefined) window.clearTimeout(retry);
+      ws?.close();
+    };
+  }, [matchId, fetchMessages]);
 
   useEffect(() => {
     // Reading is public; a nickname is required only when sending. The poll
-    // self-schedules: 3s while the chat saw activity in the last minute,
-    // 15s once it goes quiet — same freshness when it matters, far fewer
-    // requests when nobody is talking.
+    // self-schedules: fast while the chat saw activity in the last minute,
+    // slow once it goes quiet. SSE already delivers live messages, so this
+    // only reconciles deletes and socket gaps — same freshness when it
+    // matters, far fewer requests when nobody is talking.
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The first poll counts as activity, so an idle tab still starts fast and
     // only backs off once nothing new arrives.
@@ -200,14 +268,21 @@ function ChatSession({ matchId }: ChatBoxProps) {
     };
     const tick = async () => {
       clear();
-      await fetchMessages();
-      if (!document.hidden) {
-        const delay = Date.now() - lastActivityRef.current < ACTIVE_WINDOW_MS
-          ? POLL_FAST_MS
-          : POLL_SLOW_MS;
-        timer = setTimeout(tick, delay);
+      // While the room WebSocket is healthy it delivers messages and
+      // deletes live, so polling would only wake the Durable Object for
+      // nothing. It resumes automatically if the socket drops.
+      if (!wsOpenRef.current) await fetchMessages();
+      if (document.hidden || wsOpenRef.current) {
+        timer = undefined;
+        return;
       }
+      const delay = Date.now() - lastActivityRef.current < ACTIVE_WINDOW_MS
+        ? POLL_FAST_MS
+        : POLL_SLOW_MS;
+      timer = setTimeout(tick, delay);
     };
+    // Lets the WebSocket layer restart polling the moment the socket drops.
+    kickPollRef.current = () => { clear(); void tick(); };
     const handleVisibility = () => {
       if (document.hidden) clear();
       else void tick();
@@ -216,6 +291,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       clear();
+      kickPollRef.current = () => {};
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [fetchMessages]);
@@ -284,7 +360,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
       deletedIdsRef.current.delete(message.id);
       setMessages(prev => (prev.some(m => m.id === message.id)
         ? prev
-        : [...prev, message].sort((a, b) => a.ts - b.ts)));
+        : capMessages([...prev, message].sort((a, b) => a.ts - b.ts))));
       setError(err instanceof Error && err.message ? err.message : "Error al borrar mensaje");
     }
   };
@@ -379,7 +455,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
         // message arriving again is a no-op.
         const posted = data.message as ChatMessage | undefined;
         if (posted?.id) {
-          setMessages(prev => prev.some(message => message.id === posted.id) ? prev : [...prev, posted]);
+          setMessages(prev => prev.some(message => message.id === posted.id) ? prev : capMessages([...prev, posted]));
         }
         await fetchMessages();
       }
@@ -393,15 +469,6 @@ function ChatSession({ matchId }: ChatBoxProps) {
 
   return (
     <div className="relative flex min-h-0 flex-col h-full bg-black border-4 border-white shadow-brutal">
-      <div className="chat-waves" aria-hidden="true">
-        <svg className="waves-back" viewBox="0 0 200 100" preserveAspectRatio="none">
-          <path d="M0 30 Q12.5 12 25 30 T50 30 T75 30 T100 30 T125 30 T150 30 T175 30 T200 30" fill="none" stroke="white" strokeOpacity="0.08" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-          <path d="M0 70 Q12.5 88 25 70 T50 70 T75 70 T100 70 T125 70 T150 70 T175 70 T200 70" fill="none" stroke="white" strokeOpacity="0.06" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
-        <svg className="waves-front" viewBox="0 0 200 100" preserveAspectRatio="none">
-          <path d="M0 50 Q25 30 50 50 T100 50 T150 50 T200 50" fill="none" stroke="white" strokeOpacity="0.11" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
-      </div>
       <div className="chat-header flex shrink-0 items-center justify-between gap-2 px-4 py-3 bg-white text-black border-b-4 border-white">
         <div className="flex min-w-0 items-center gap-2">
           <MessageSquare size={16} strokeWidth={3} className="shrink-0" />
@@ -418,10 +485,21 @@ function ChatSession({ matchId }: ChatBoxProps) {
         </button>}
       </div>
 
-      <div ref={scrollRef} role="log" aria-label={t.chat.title} aria-live="polite" aria-relevant="additions text"
-        className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2 min-h-0 break-words">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="chat-waves" aria-hidden="true">
+          <svg className="chat-zig">
+            <defs>
+              <pattern id="chat-zz-coarse" width="162" height="56" patternUnits="userSpaceOnUse">
+                <path d="M0 28 L20.25 8 L40.5 28 L60.75 8 L81 28 L101.25 8 L121.5 28 L141.75 8 L162 28" fill="none" stroke="white" strokeOpacity="0.09" strokeWidth="10" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#chat-zz-coarse)" />
+          </svg>
+        </div>
+        <div ref={scrollRef} role="log" aria-label={t.chat.title} aria-live="polite" aria-relevant="additions text"
+          className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2 min-h-0 break-words">
         {messages.length === 0 ? (
-          <p className="font-team text-sm text-text-muted text-center mt-8">{t.chat.messagesEmpty}</p>
+          <p className="font-team text-base text-white text-center mt-8 font-bold">{t.chat.messagesEmpty}</p>
         ) : messages.map(message => {
           const own = message.nick === nick;
           const isReplyToMe = !!message.replyTo && message.replyTo.nick === nick;
@@ -470,6 +548,42 @@ function ChatSession({ matchId }: ChatBoxProps) {
             </div>
           );
         })}
+        </div>
+
+        {/* Nick signup card floating over the messages — kept OUT of the
+            composer row so it never gets confused with the message box. */}
+        {!nick && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
+            <form
+              onSubmit={event => { event.preventDefault(); handleEnterNick(); }}
+              className="pointer-events-auto w-full max-w-[240px] border-4 border-black bg-bg-card p-4 text-center shadow-brutal"
+            >
+              <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center border-2 border-black bg-accent-primary">
+                <UserPlus size={18} strokeWidth={2.5} className="text-black" />
+              </div>
+              <p className="mb-3 text-[11px] font-black uppercase tracking-wide text-white">{t.chat.nickPrompt}</p>
+              <input
+                ref={nickInputRef}
+                type="text"
+                value={nickInput}
+                onChange={event => setNickInput(event.target.value)}
+                maxLength={20}
+                placeholder={t.chat.nickPlaceholder}
+                aria-label={t.chat.nickPlaceholder}
+                style={{ color: colors.nickColor }}
+                className="w-full border-2 border-white/40 bg-black px-3 py-2 text-sm font-bold focus:border-accent-primary focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!nickInput.trim()}
+                className="mt-2 w-full border-2 border-black bg-accent-primary px-3 py-2 text-xs font-black uppercase text-black transition-all hover:-translate-y-0.5 disabled:opacity-50"
+              >
+                {t.chat.enterButton}
+              </button>
+              {error && <p className="mt-2 text-[10px] font-bold text-accent-red">{error}</p>}
+            </form>
+          </div>
+        )}
       </div>
 
       {error && <div role="alert" className="shrink-0 px-3 py-1 text-[10px] font-bold text-accent-red text-center">{error}</div>}
@@ -554,9 +668,9 @@ function ChatSession({ matchId }: ChatBoxProps) {
             <Send size={14} strokeWidth={3} />
           </button>
         </form>
-      ) : (
+      ) : editingNick ? (
         <form onSubmit={event => { event.preventDefault(); handleEnterNick(); }} className="chat-composer shrink-0 border-t-4 border-white p-3">
-          <p className="mb-2 text-[11px] font-medium leading-relaxed text-gray-300">{editingNick ? t.chat.changeNick : t.chat.readOnlyNotice}</p>
+          <p className="mb-2 text-[11px] font-medium leading-relaxed text-gray-300">{t.chat.changeNick}</p>
           <div className="flex gap-2">
             <input ref={nickInputRef} type="text" value={nickInput} onChange={event => setNickInput(event.target.value)}
               maxLength={20} placeholder={t.chat.nickPlaceholder} aria-label={t.chat.nickPlaceholder}
@@ -564,14 +678,25 @@ function ChatSession({ matchId }: ChatBoxProps) {
               className="min-w-0 flex-1 border-2 border-white/40 bg-black px-3 py-2 text-sm font-bold focus:border-accent-primary focus:outline-none" />
             <button type="submit" disabled={!nickInput.trim()}
               className="border-2 border-black bg-accent-primary px-3 py-2 text-xs font-black uppercase text-black disabled:opacity-50">
-              {editingNick ? t.chat.saveNick : t.chat.enterButton}
+              {t.chat.saveNick}
             </button>
           </div>
-          {editingNick && <button type="button" onClick={() => { setEditingNick(false); setError(null); }}
+          <button type="button" onClick={() => { setEditingNick(false); setError(null); }}
             className="mt-2 text-xs font-bold text-gray-300 underline underline-offset-2 hover:text-white">
             {t.chat.cancelNickChange}
-          </button>}
+          </button>
         </form>
+      ) : (
+        /* No nick yet: the message box stays visible but disabled — the
+           floating card above is the real nick entry point. */
+        <div className="chat-composer flex shrink-0 gap-2 border-t-4 border-white p-3 opacity-50">
+          <input type="text" disabled placeholder={t.chat.nickPrompt}
+            className="flex-1 cursor-not-allowed px-3 py-2 font-team text-[17px] font-bold tracking-[0.03em] min-w-0 border-2 border-white/40 bg-black" />
+          <button type="button" disabled aria-label={t.chat.sendButton}
+            className="flex items-center justify-center h-9 w-9 shrink-0 border-2 border-black bg-accent-primary text-black opacity-60">
+            <Send size={14} strokeWidth={3} />
+          </button>
+        </div>
       )}
     </div>
   );

@@ -183,6 +183,12 @@ export default function Header() {
   }, [timeZone]);
   const isActive = (href: string) => pathname === href || pathname?.startsWith(`${href}/`) === true;
   const [tickerHidden, setTickerHidden] = useState(false);
+  // The localStorage seed only exists on the client — rendering it during
+  // hydration mismatches the server HTML. Gate the marquee contents behind
+  // mount: SSR and first client render are both empty, then the seed
+  // paints one commit later (still instant, no hydration error).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Hide the marquee ticker while scrolling down, bring it back on scroll up
   // or near the top — same pattern as mobile browser chrome.
@@ -287,7 +293,7 @@ export default function Header() {
             </svg>
           </div>
         </div>
-        <TickerMarquee sections={tickerSections} />
+        <TickerMarquee sections={mounted ? tickerSections : []} />
       </div>
 
       <header className="bg-bg-primary border-b-4 border-[#d4f527]">

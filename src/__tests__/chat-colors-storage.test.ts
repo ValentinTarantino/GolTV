@@ -6,11 +6,17 @@ jest.mock("@/lib/mongo", () => ({ getChatCollection: jest.fn(), isMongoConfigure
 
 it("stores colors in MongoDB and returns them alongside legacy messages", async () => {
   const oldMessage = { id: "old", matchId: "8765", nick: "LegacyFan", text: "Hola", ts: 1 };
-  const stored: unknown[] = [oldMessage];
+  const stored: { ts?: number }[] = [oldMessage];
+  const cursor = {
+    sort: jest.fn(() => cursor),
+    limit: jest.fn(() => cursor),
+    toArray: async () => [...stored].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 200),
+  };
   const collection = {
     findOne: jest.fn().mockResolvedValue(null),
-    insertOne: jest.fn(async message => { stored.push(message); }),
-    find: jest.fn(() => ({ sort: () => ({ toArray: async () => stored }) })),
+    insertOne: jest.fn(async (message: unknown) => { stored.push(message as { ts?: number }); }),
+    insertMany: jest.fn(async (docs: unknown[]) => { stored.push(...docs as { ts?: number }[]); }),
+    find: jest.fn(() => cursor),
   };
   jest.mocked(isMongoConfigured).mockReturnValue(true);
   jest.mocked(getChatCollection).mockResolvedValue(collection as never);

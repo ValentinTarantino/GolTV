@@ -424,29 +424,13 @@ body.watch-theater-open > main {
   pointer-events: none;
 }
 
-.chat-waves svg {
+/* Zigzag line texture behind the chat — two tiled SVG pattern layers
+   (coarse + fine) covering the whole panel. Static, no animation. */
+.chat-waves svg.chat-zig {
   position: absolute;
   inset: 0;
-  width: 200%;
+  width: 100%;
   height: 100%;
-  will-change: transform;
-}
-
-.chat-waves .waves-back {
-  animation: chat-waves-drift 46s linear infinite;
-}
-
-.chat-waves .waves-front {
-  animation: chat-waves-drift 26s linear infinite;
-}
-
-@keyframes chat-waves-drift {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
 }
 
 /* Top ticker plate: deep green-black gradient with a soft lime glow

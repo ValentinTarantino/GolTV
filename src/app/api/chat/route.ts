@@ -8,6 +8,8 @@ import { touchViewer, SITE_PRESENCE_ID } from "@/lib/viewers";
 import { extractViewerMeta } from "@/lib/viewer-meta";
 import { BANNED_HEADER } from "@/lib/viewer-id";
 import { deleteSharedPlaylist, getSharedPlaylist, setSharedPlaylist } from "@/lib/playlist-cache";
+import { consumeChatSendQuota } from "@/lib/chat";
+import { ingestChatMessage, isChatWorkerConfigured } from "@/lib/chat-worker";
 
 function getClientIP(request: Request): string {
   // Try common headers for client IP
@@ -25,7 +27,7 @@ function getClientIP(request: Request): string {
 export const dynamic = "force-dynamic";
 
 // Latest-messages payloads are identical for every viewer of a match, so a
-// 3s edge cache is safe: browsers revalidate, Cloudflare answers repeats.
+// short edge cache is safe: browsers revalidate, Cloudflare answers repeats.
 const CHAT_EDGE_HEADERS = {
   "Cache-Control": "public, max-age=0, s-maxage=3",
 };
@@ -54,9 +56,9 @@ export async function GET(request: Request) {
   const offsetNum = offset ? parseInt(offset, 10) : 0;
   try {
     const safeOffset = isNaN(offsetNum) ? 0 : offsetNum;
-    // Every viewer of the same match polls the same latest messages every
-    // 3s — share one Mongo read per 2s window across all of them. History
-    // fetches (offset > 0) stay uncached: they are rare and per-user.
+    // Every viewer of the same match polls the same latest messages on a
+    // shared cadence — share one read per 2s window across all of them.
+    // History fetches (offset > 0) stay uncached: they are rare and per-user.
     const cacheKey = `chat:${matchId}:${safeOffset}`;
     if (safeOffset === 0) {
       const cached = getSharedPlaylist(cacheKey);
@@ -102,6 +104,38 @@ export async function POST(request: Request) {
     .slice(1)
     .join("=");
   const isAdmin = isValidAdminSession(sessionValue);
+
+  // Worker path: reads live on the Durable Object rooms, so posts are
+  // forwarded there after the same ban/admin/rate-limit checks. The local
+  // addChatMessage path below stays as the fallback for dev/test envs.
+  if (isChatWorkerConfigured()) {
+    if (!await consumeChatSendQuota(nick.trim())) {
+      return createErrorResponse("Rate limited", 429);
+    }
+    const forwarded = await ingestChatMessage(matchId, {
+      nick: nick.trim(),
+      text,
+      nickColor,
+      textColor,
+      isAdmin,
+      ip: clientIP,
+      replyTo: replyTo ? { id: replyTo.id } : undefined,
+    });
+    if (!forwarded.ok) {
+      const status = forwarded.status === 429 ? 429 : forwarded.status === 503 ? 503 : 400;
+      return createErrorResponse(forwarded.error ?? "Invalid message", status);
+    }
+
+    const viewerId = viewerIdFromRequest(request);
+    if (viewerId) {
+      const meta = extractViewerMeta(request);
+      void touchViewer(matchId, viewerId, nick.trim(), meta);
+      void touchViewer(SITE_PRESENCE_ID, viewerId, nick.trim(), meta);
+    }
+
+    deleteSharedPlaylist(`chat:${matchId}:0`);
+    return Response.json({ ok: true, persistent: true, message: forwarded.message });
+  }
 
   const result = await addChatMessage(matchId, nick, text, { nickColor, textColor, replyTo, isAdmin, ip: clientIP });
 
