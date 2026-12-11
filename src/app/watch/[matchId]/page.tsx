@@ -34,6 +34,7 @@ function WatchPageInner({
   const { t, language } = useLanguage();
   const [match, setMatch] = useState<Match | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
   // The theater owns fullscreen/native-Fullscreen-API state; this page only
@@ -66,6 +67,7 @@ function WatchPageInner({
 
     const fetchMatch = async () => {
       setIsLoading(true);
+      setLoadError(false);
       try {
         const sp = new URLSearchParams(searchParams.toString());
         sp.set("player", playerMode);
@@ -75,13 +77,19 @@ function WatchPageInner({
         const res = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
-          if (!cancelled && !controller.signal.aborted && data.match) {
-            setMatch(data.match);
-            setActiveChannel(data.match.channels[0] ?? null);
+          if (!cancelled && !controller.signal.aborted) {
+            if (data.match) {
+              setMatch(data.match);
+              setActiveChannel(data.match.channels[0] ?? null);
+            } else {
+              setLoadError(true);
+            }
           }
+        } else if (res.status !== 404) {
+          if (!cancelled) setLoadError(true);
         }
       } catch {
-        if (!cancelled) { /* Match not found */ }
+        if (!cancelled && !controller.signal.aborted) setLoadError(true);
       } finally {
         clearTimeout(timeout);
         if (!cancelled) setIsLoading(false);
@@ -108,6 +116,22 @@ function WatchPageInner({
     return (
       <div className="mx-auto max-w-5xl px-3 sm:px-4 md:px-6 py-4 sm:py-6">
         <PlayerSkeleton />
+      </div>
+    );
+  }
+
+  if (!match && loadError) {
+    return (
+      <div className="mx-auto max-w-5xl px-3 sm:px-4 md:px-6 py-12 sm:py-20 text-center">
+        <div className="text-4xl sm:text-5xl mb-3 sm:mb-4">📡</div>
+        <h1 className="text-lg sm:text-xl font-bold text-text-primary">{t.watch.loadError}</h1>
+        <p className="mt-2 text-sm text-text-muted">{t.watch.loadErrorDesc}</p>
+        <button
+          onClick={() => setRetryAttempt((a) => a + 1)}
+          className="bg-accent-primary text-black font-black uppercase px-4 sm:px-5 py-2 sm:py-2.5 border-[3px] border-black shadow-btn transition-all hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-btn-primary-hover mt-4 sm:mt-6 inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm"
+        >
+          {t.watch.retryStream}
+        </button>
       </div>
     );
   }
