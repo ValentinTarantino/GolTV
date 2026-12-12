@@ -27,6 +27,60 @@ const COUNTRY_ORDER = [
 // regular league tables do not belong in the standings selector.
 const LEAGUES_PAGE_EXCLUDED_IDS = new Set([143, 501, 281, 5, 6, 10, 1034, 141, 267, 240, 930, 34]);
 
+// Promiedos emits Spanish stage names; the leagues UI is trilingual.
+const BRACKET_PHASE_LABELS: Record<"en" | "pt", Record<string, string>> = {
+  en: {
+    "primera fase": "Phase 1",
+    "segunda fase": "Phase 2",
+    "tercera fase": "Phase 3",
+    playoffs: "Playoffs",
+    final: "Final",
+    "fase de grupos": "Group Stage",
+    grupos: "Group Stage",
+    "octavos de final": "Round of 16",
+    "cuartos de final": "Quarterfinals",
+    semifinales: "Semifinals",
+    "dieciseisavos de final": "Round of 32",
+    "dieciseisavos": "Round of 32",
+    "ronda de 64": "Round of 64",
+    "ronda de 32": "Round of 32",
+    "primera ronda": "First Round",
+    "segunda ronda": "Second Round",
+    "tercera ronda": "Third Round",
+  },
+  pt: {
+    "primera fase": "Primeira Fase",
+    "segunda fase": "Segunda Fase",
+    "tercera fase": "Terceira Fase",
+    playoffs: "Playoffs",
+    final: "Final",
+    "fase de grupos": "Fase de Grupos",
+    grupos: "Fase de Grupos",
+    "octavos de final": "Oitavas de Final",
+    "cuartos de final": "Quartas de Final",
+    semifinales: "Semifinais",
+    "dieciseisavos de final": "Dezesseis Avos",
+    "dieciseisavos": "Dezesseis Avos",
+    "ronda de 64": "Fase de 64",
+    "ronda de 32": "Fase de 32",
+    "primera ronda": "Primeira Fase",
+    "segunda ronda": "Segunda Fase",
+    "tercera ronda": "Terceira Fase",
+  },
+};
+
+function bracketPhaseLabel(name: string, language: string): string {
+  if (language === "es") return name;
+  const key = name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return BRACKET_PHASE_LABELS[language as "en" | "pt"]?.[key] ?? name;
+}
+
+
 // Number of bottom teams marked with the red relegation badge. Leagues not
 // listed keep the default of 3 (Brasileirão drops 4).
 const RELEGATION_ZONE_SIZE: Record<number, number> = { 71: 4 };
@@ -143,7 +197,7 @@ function StandingsTable({
   );
 }
 
-function BracketView({ rounds, t }: { rounds: BracketRound[]; t: ReturnType<typeof useLanguage>["t"] }) {
+function BracketView({ rounds, t, language }: { rounds: BracketRound[]; t: ReturnType<typeof useLanguage>["t"]; language: string }) {
   if (rounds.length === 0) {
     return (
       <div className="p-8 text-center">
@@ -158,7 +212,7 @@ function BracketView({ rounds, t }: { rounds: BracketRound[]; t: ReturnType<type
       {rounds.map((round) => (
         <div key={round.name} className="border-2 border-white/20">
           <div className="bg-white/5 px-3 sm:px-4 py-2 border-b-2 border-white/20">
-            <h3 className="font-black text-accent-primary uppercase text-xs sm:text-sm tracking-wider">{round.name}</h3>
+            <h3 className="font-black text-accent-primary uppercase text-xs sm:text-sm tracking-wider">{bracketPhaseLabel(round.name, language)}</h3>
           </div>
           <div className="divide-y divide-white/10">
             {round.matches.map((match, i) => {
@@ -269,7 +323,7 @@ function TabButtons({
 }
 
 export default function LeaguesClient({ leagueLogos }: { leagueLogos: Record<string, string> }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const grouped = groupByCountry();
   const [selectedId, setSelectedId] = useState(128);
   const [data, setData] = useState<{ tabs: StandingsTab[]; brackets: BracketRound[] }>({ tabs: [], brackets: [] });
@@ -555,7 +609,7 @@ export default function LeaguesClient({ leagueLogos }: { leagueLogos: Record<str
                     {/* Brackets */}
                     {hasBrackets && (
                       <div className={hasStandings ? "mt-6 border-t-2 border-white/20 pt-4" : ""}>
-                        <BracketView rounds={data.brackets} t={t} />
+                        <BracketView rounds={data.brackets} t={t} language={language} />
                       </div>
                     )}
                   </div>
