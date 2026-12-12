@@ -13,6 +13,14 @@ SITE_ORIGIN = "https://goltv.stream"
 name = "CHAT_ROOM"
 class_name = "ChatRoom"
 
+[[durable_objects.bindings]]
+name = "SITE_PRESENCE"
+class_name = "SitePresence"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ChatRoom"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SitePresence"]

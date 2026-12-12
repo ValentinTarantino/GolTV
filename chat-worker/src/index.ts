@@ -13,11 +13,16 @@
  */
 
 import { ChatRoom } from "./chat-room";
+import { SitePresence } from "./site-presence";
 
-export { ChatRoom };
+export { ChatRoom, SitePresence };
 
 interface Env {
   CHAT_ROOM: {
+    idFromName(name: string): unknown;
+    get(id: unknown): { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
+  };
+  SITE_PRESENCE?: {
     idFromName(name: string): unknown;
     get(id: unknown): { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   };
@@ -148,11 +153,34 @@ const worker = {
         return roomStub(env, matchId, "/ws", request);
       }
 
+      // Live viewer count for the room — public aggregate, no ban check.
+      if (action === "viewers" && request.method === "GET") {
+        if (!isAllowedOrigin(request)) return new Response("Forbidden", { status: 403 });
+        const res = await roomStub(env, matchId, "/viewers", request);
+        const headers = new Headers(res.headers);
+        for (const [k, v] of Object.entries(corsHeaders(request))) headers.set(k, v);
+        headers.set("Cache-Control", "no-store");
+        return new Response(res.body, { status: res.status, headers });
+      }
+
       // Server-to-server only: the Next.js POST/admin routes call these.
       if ((action === "ingest" || action === "delete") && request.method === "POST") {
         if (!secretOk(request, env)) return new Response("Forbidden", { status: 403 });
         return roomStub(env, matchId, `/${action === "ingest" ? "ingest" : "delete"}`, request);
       }
+    }
+
+    // Site-wide live viewer count — every room bumps the shared DO on
+    // WebSocket accept/close, so this stays accurate at any scale.
+    if (parts[0] === "site" && parts[1] === "viewers" && request.method === "GET") {
+      if (!isAllowedOrigin(request)) return new Response("Forbidden", { status: 403 });
+      if (!env.SITE_PRESENCE) return Response.json({ count: 0 });
+      const id = env.SITE_PRESENCE.idFromName("site");
+      const res = await env.SITE_PRESENCE.get(id).fetch("https://site-presence.internal/count");
+      const headers = new Headers(res.headers);
+      for (const [k, v] of Object.entries(corsHeaders(request))) headers.set(k, v);
+      headers.set("Cache-Control", "no-store");
+      return new Response(res.body, { status: res.status, headers });
     }
 
     return new Response("Not found", { status: 404 });

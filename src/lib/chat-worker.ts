@@ -65,6 +65,47 @@ export async function ingestChatMessage(
   }
 }
 
+function workerBase(): string | null {
+  return process.env.CHAT_INGEST_URL?.trim().replace(/\/+$/, "") ?? null;
+}
+
+/**
+ * Live viewer count for a chat room, straight from the Durable Object's
+ * open WebSockets. Returns null when the worker is unconfigured or slow —
+ * callers fall back to the in-memory heartbeat count.
+ */
+export async function fetchWorkerRoomViewers(matchId: string): Promise<number | null> {
+  const base = workerBase();
+  if (!base) return null;
+  try {
+    const res = await fetch(
+      `${base}/rooms/${encodeURIComponent(matchId)}/viewers`,
+      { signal: AbortSignal.timeout(1500) }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { count?: number } | null;
+    return typeof data?.count === "number" ? data.count : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Site-wide live viewer count from the shared SitePresence DO. */
+export async function fetchWorkerSiteViewers(): Promise<number | null> {
+  const base = workerBase();
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}/site/viewers`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { count?: number } | null;
+    return typeof data?.count === "number" ? data.count : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Tells the room's Durable Object to drop a message (admin delete).
  * Returns whether the room actually held it — messages posted after the

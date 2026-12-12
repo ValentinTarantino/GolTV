@@ -32,6 +32,15 @@ interface DurableObjectStateLike {
   getWebSockets(): WebSocket[];
 }
 
+interface DurableObjectNamespaceLike {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
+}
+
+interface ChatRoomEnv {
+  SITE_PRESENCE?: DurableObjectNamespaceLike;
+}
+
 interface ChatMessageRow {
   id: string;
   nick: string;
@@ -107,13 +116,15 @@ function rowToMessage(row: ChatMessageRow, matchId: string): ChatMessage {
 
 export class ChatRoom {
   private readonly ctx: DurableObjectStateLike;
+  private readonly env: ChatRoomEnv;
   private readonly sql: SqlStorage;
 
   // The runtime calls new ChatRoom(ctx, env) — the room name is NOT an
   // argument, so the worker embeds matchId in the internal request path
   // ("/<matchId>/<action>") and fetch() parses it per request.
-  constructor(ctx: DurableObjectStateLike) {
+  constructor(ctx: DurableObjectStateLike, env?: ChatRoomEnv) {
     this.ctx = ctx;
+    this.env = env ?? {};
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
@@ -149,8 +160,37 @@ export class ChatRoom {
         WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
       }).WebSocketPair;
       const pair = new WSPair();
+      // ?v=<viewerId> lets /viewers count unique people, not tabs. Sockets
+      // without it (old clients, probes) count as one anonymous viewer each.
+      const viewerId = url.searchParams.get("v") ?? "";
       this.ctx.acceptWebSocket(pair[1]);
+      if (/^[A-Za-z0-9_-]{8,64}$/.test(viewerId)) {
+        try {
+          (pair[1] as unknown as { serializeAttachment(d: unknown): void })
+            .serializeAttachment({ v: viewerId });
+        } catch { /* hibernation API unavailable — socket still works */ }
+      }
+      await this.siteDelta(1);
       return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
+    }
+
+    // --- Live viewer count (unique viewerIds across open sockets) ---
+    if (path === "/viewers" && request.method === "GET") {
+      const seen = new Set<string>();
+      let anonymous = 0;
+      for (const ws of this.ctx.getWebSockets()) {
+        let viewerId: string | null = null;
+        try {
+          const att = (ws as unknown as {
+            deserializeAttachment?(): unknown;
+          }).deserializeAttachment?.();
+          const v = (att as { v?: unknown } | null)?.v;
+          if (typeof v === "string" && v) viewerId = v;
+        } catch { /* no attachment — count as anonymous */ }
+        if (viewerId) seen.add(viewerId);
+        else anonymous++;
+      }
+      return Response.json({ count: seen.size + anonymous });
     }
 
     // --- History read ---
@@ -277,9 +317,24 @@ export class ChatRoom {
 
   webSocketMessage(): void {}
 
-  webSocketClose(): void {}
+  async webSocketClose(): Promise<void> {
+    await this.siteDelta(-1);
+  }
 
   webSocketError(): void {}
+
+  /** Bumps the shared site-wide counter; failures never break the room. */
+  private async siteDelta(delta: 1 | -1): Promise<void> {
+    const ns = this.env.SITE_PRESENCE;
+    if (!ns) return;
+    try {
+      const stub = ns.get(ns.idFromName("site"));
+      const res = await stub.fetch(new Request(`https://site-presence.internal/${delta > 0 ? "inc" : "dec"}`));
+      if (!res.ok) console.warn(`[chat-room] siteDelta ${delta} -> ${res.status}`);
+    } catch (error) {
+      console.warn("[chat-room] siteDelta failed:", error);
+    }
+  }
 
   private broadcast(frame: unknown): void {
     const data = JSON.stringify(frame);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { heartbeatViewer, getViewerCount, removeViewer, touchViewer, SITE_PRESENCE_ID } from "@/lib/viewers";
+import { fetchWorkerSiteViewers } from "@/lib/chat-worker";
 import { extractViewerMeta } from "@/lib/viewer-meta";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +50,9 @@ export async function POST(request: Request): Promise<Response> {
 export async function GET(): Promise<Response> {
   try {
     const count = await Promise.race([
-      getViewerCount(PRESENCE_ID),
+      Promise.all([getViewerCount(PRESENCE_ID), fetchWorkerSiteViewers()]).then(
+        ([memory, site]) => Math.max(memory, site ?? 0)
+      ),
       new Promise<number>((resolve) => setTimeout(() => resolve(0), 5000)),
     ]);
     return Response.json(

@@ -7,7 +7,7 @@ import { DEFAULT_CHAT_COLORS, isChatColor, isChatPaletteColor, type ChatColors }
 import { getAdminSession, setAdminFlag } from "@/lib/admin";
 import ChatColorSelect from "./ChatColorSelect";
 import type { ChatMessage } from "@/lib/chat";
-import { VIEWER_ID_STORAGE_KEY } from "@/lib/viewer-id";
+import { isValidViewerId, VIEWER_ID_STORAGE_KEY } from "@/lib/viewer-id";
 
 interface ChatBoxProps {
   matchId: string;
@@ -196,7 +196,10 @@ function ChatSession({ matchId }: ChatBoxProps) {
     const connect = () => {
       if (disposed) return;
       try {
-        ws = new WebSocket(`${CHAT_WS_URL}/rooms/${encodeURIComponent(matchId)}/ws`);
+        // ?v= lets the room count unique viewers (not tabs) for the badge.
+        const viewerId = localStorage.getItem(VIEWER_ID_STORAGE_KEY);
+        const vq = isValidViewerId(viewerId) ? `?v=${encodeURIComponent(viewerId)}` : "";
+        ws = new WebSocket(`${CHAT_WS_URL}/rooms/${encodeURIComponent(matchId)}/ws${vq}`);
       } catch {
         // Content blockers (Firefox ETP, adblockers) can reject the
         // upgrade synchronously — back off slowly and let the adaptive

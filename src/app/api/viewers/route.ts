@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { heartbeatViewer, getViewerCount, removeViewer, touchViewer } from "@/lib/viewers";
+import { fetchWorkerRoomViewers } from "@/lib/chat-worker";
 import {
   validateQuery,
   validateBody,
@@ -17,8 +18,15 @@ export async function GET(request: Request) {
   const validation = await validateQuery(request, viewersGetSchema);
   if ("error" in validation) return validation.error;
 
-  const count = await getViewerCount(validation.data.matchId);
-  return Response.json({ count });
+  // The Durable Object count covers chat-WebSocket viewers exactly (immune
+  // to pod restarts/autoscaling); the memory count still covers viewers
+  // without a socket (iframe players, blocked WebSockets). max() avoids
+  // double counting the overlap.
+  const [memory, room] = await Promise.all([
+    getViewerCount(validation.data.matchId),
+    fetchWorkerRoomViewers(validation.data.matchId),
+  ]);
+  return Response.json({ count: Math.max(memory, room ?? 0) });
 }
 
 export async function POST(request: Request) {
