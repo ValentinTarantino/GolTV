@@ -44,6 +44,7 @@ const LEAGUE_SLUGS: Record<number, string[]> = {
   18: ["concacaf.champions_cup"],
   34: ["fifa.world.u17"], // Copa Mundial Sub-17
   536: ["fifa.intercontinental_cup"], // Copa Intercontinental
+  537: ["conmebol.recopa"], // Recopa Sudamericana
 };
 
 export interface EspnEvent {

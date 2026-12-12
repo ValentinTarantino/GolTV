@@ -42,6 +42,7 @@ export const LEAGUE_LOGOS: Record<number, string> = {
   431: "https://media.api-sports.io/football/leagues/431.png",
   10: "https://media.api-sports.io/football/leagues/10.png",
   536: "/copa-intercontinental.png",
+  537: "https://a.espncdn.com/i/leaguelogos/soccer/500/2335.png",
 };
 
 export function getLeagueLogo(leagueId: number): string {
@@ -119,6 +120,7 @@ export const SUPPORTED_LEAGUES: LeagueConfig[] = [
   { id: 10, name: "Amistosos Internacionales", country: "Internacional", countryFlag: "🌎", slug: "amistosos", season: 2026 },
   { id: 34, name: "Copa Mundial Sub-17", country: "Internacional", countryFlag: "🌎", slug: "copa-mundial-sub-17", season: 2026 },
   { id: 536, name: "Copa Intercontinental", country: "Internacional", countryFlag: "🌎", slug: "copa-intercontinental", season: 2026 },
+  { id: 537, name: "Recopa Sudamericana", country: "Internacional", countryFlag: "🌎", slug: "recopa-sudamericana", season: 2027 },
 ];
 
 export const API_FOOTBALL_BASE = (process.env.API_FOOTBALL_BASE?.trim() ?? "").replace(/\/+$/, "");
@@ -351,6 +353,10 @@ const PL_LEAGUE_MAP: Record<string, number> = {
   "mundial de clubes": 536,
   "fifa club world cup": 536,
   "club world cup": 536,
+  "recopa sudamericana": 537,
+  "conmebol recopa": 537,
+  "recopa conmebol": 537,
+  "recopa": 537,
   "premier league": 39,
   "premier": 39,
   "bundesliga": 78,
