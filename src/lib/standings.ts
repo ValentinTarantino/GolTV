@@ -37,6 +37,8 @@ export const PROMIEDOS_LEAGUES: Record<number, PromiedosLeague> = {
   235: { urlName: "liga-mx", id: "gbf" },
   431: { urlName: "leagues-cup", id: "bgf" },
   255: { urlName: "copa-de-primera", id: "gcb" },
+  536: { urlName: "fifa-intercontinental-cup", id: "icgi" },
+  537: { urlName: "recopa-sudamericana", id: "gab" },
   // National teams - unlikely to have Promiedos standings
   // 5: UEFA Nations League
   // 6: CONCACAF Nations League

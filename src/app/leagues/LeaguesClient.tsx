@@ -25,7 +25,7 @@ const COUNTRY_ORDER = [
 
 // Cup fixtures remain available on the home page, but knockout cups without
 // regular league tables do not belong in the standings selector.
-const LEAGUES_PAGE_EXCLUDED_IDS = new Set([143, 501, 281, 5, 6, 10, 1034, 141, 267, 240, 930]);
+const LEAGUES_PAGE_EXCLUDED_IDS = new Set([143, 501, 281, 5, 6, 10, 1034, 141, 267, 240, 930, 34]);
 
 // Number of bottom teams marked with the red relegation badge. Leagues not
 // listed keep the default of 3 (Brasileirão drops 4).
