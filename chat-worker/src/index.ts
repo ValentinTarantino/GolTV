@@ -33,8 +33,9 @@ interface Env {
 const MATCH_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const BAN_TTL_MS = 15_000;
 const DEFAULT_SITE_ORIGIN = "https://goltv.stream";
-const ALLOWED_ORIGINS = new Set([
-  "https://goltv.stream",
+// Reads are public chat data — any secure origin may fetch them (the site is
+// served on multiple domains). Writes stay secret-guarded regardless.
+const LOCAL_ORIGINS = new Set([
   "http://localhost:3000",
   "http://127.0.0.1:3000",
 ]);
@@ -74,12 +75,18 @@ function getClientIP(request: Request): string {
 function isAllowedOrigin(request: Request): boolean {
   const origin = request.headers.get("Origin");
   // Non-browser clients (curl, the Next.js server) send no Origin.
-  return !origin || ALLOWED_ORIGINS.has(origin);
+  if (!origin) return true;
+  if (LOCAL_ORIGINS.has(origin)) return true;
+  try {
+    return new URL(origin).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin");
-  return origin && ALLOWED_ORIGINS.has(origin)
+  return isAllowedOrigin(request) && origin
     ? { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
     : {};
 }
