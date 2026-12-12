@@ -42,7 +42,7 @@ export const LEAGUE_LOGOS: Record<number, string> = {
   431: "https://media.api-sports.io/football/leagues/431.png",
   10: "https://media.api-sports.io/football/leagues/10.png",
   536: "/copa-intercontinental.png",
-  537: "https://a.espncdn.com/i/leaguelogos/soccer/500/2335.png",
+  537: "/recopa-sudamericana.png",
 };
 
 export function getLeagueLogo(leagueId: number): string {
