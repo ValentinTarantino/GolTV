@@ -41,6 +41,7 @@ export const LEAGUE_LOGOS: Record<number, string> = {
   6: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQRekCc8DUZqEyM2shv_jyJrNoJ65Ao6ybVRgZQ1-sn6Q&s",
   431: "https://media.api-sports.io/football/leagues/431.png",
   10: "https://media.api-sports.io/football/leagues/10.png",
+  536: "/copa-intercontinental.png",
 };
 
 export function getLeagueLogo(leagueId: number): string {
