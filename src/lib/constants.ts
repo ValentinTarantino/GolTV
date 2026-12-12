@@ -117,6 +117,7 @@ export const SUPPORTED_LEAGUES: LeagueConfig[] = [
   { id: 6, name: "CONCACAF Nations League", country: "Internacional", countryFlag: "🌎", slug: "concacaf-nations-league", season: 2026 },
   { id: 10, name: "Amistosos Internacionales", country: "Internacional", countryFlag: "🌎", slug: "amistosos", season: 2026 },
   { id: 34, name: "Copa Mundial Sub-17", country: "Internacional", countryFlag: "🌎", slug: "copa-mundial-sub-17", season: 2026 },
+  { id: 536, name: "Copa Intercontinental", country: "Internacional", countryFlag: "🌎", slug: "copa-intercontinental", season: 2026 },
 ];
 
 export const API_FOOTBALL_BASE = (process.env.API_FOOTBALL_BASE?.trim() ?? "").replace(/\/+$/, "");
@@ -340,6 +341,15 @@ const PL_LEAGUE_MAP: Record<string, number> = {
   "copa del mundo sub-17": 34,
   "fifa u17 world cup": 34,
   "fifa world cup u17": 34,
+  "copa intercontinental de la fifa": 536,
+  "copa intercontinental": 536,
+  "intercontinental de la fifa": 536,
+  "fifa intercontinental cup": 536,
+  "intercontinental cup": 536,
+  "mundial de clubes de la fifa": 536,
+  "mundial de clubes": 536,
+  "fifa club world cup": 536,
+  "club world cup": 536,
   "premier league": 39,
   "premier": 39,
   "bundesliga": 78,
