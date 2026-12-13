@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use, useRef, useCallback, Suspense } from "react";
+import { useState, useEffect, use, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import RetryImage from "@/components/ui/RetryImage";
 import Link from "next/link";
@@ -23,10 +23,6 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { translateLeague } from "@/i18n/dictionaries";
 
 const EMPTY_SEARCH_PARAMS = new URLSearchParams();
-
-// Reproductor failover order: when a source dies for good the page walks this
-// list (skipping modes already tried) so viewers never have to switch by hand.
-const PLAYER_MODE_ORDER = ["6", "3", "8", "2", "5"] as const;
 
 function WatchPageInner({
   params,
@@ -59,33 +55,6 @@ function WatchPageInner({
         ? "5"
         : "6"
   );
-  // Modes already abandoned by auto-failover for this match — reset per match.
-  const triedModesRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    triedModesRef.current = new Set();
-  }, [matchId]);
-
-  // A channel that exhausted every retry is dead: advance to the next channel
-  // of this mode, then to the next untried Reproductor (the mode change
-  // refetches /api/matches/[id]?player=X by itself).
-  const handleStreamDead = useCallback(() => {
-    const channels = match?.channels ?? [];
-    const idx = channels.findIndex((c) => c.id === activeChannel?.id);
-    const nextChannel = idx >= 0 ? channels[idx + 1] : undefined;
-    if (nextChannel && nextChannel.id !== activeChannel?.id) {
-      setActiveChannel(nextChannel);
-      return;
-    }
-    triedModesRef.current.add(playerMode);
-    const currentIdx = PLAYER_MODE_ORDER.indexOf(playerMode);
-    for (let i = 1; i < PLAYER_MODE_ORDER.length; i++) {
-      const candidate = PLAYER_MODE_ORDER[(currentIdx + i) % PLAYER_MODE_ORDER.length];
-      if (!triedModesRef.current.has(candidate)) {
-        setPlayerMode(candidate);
-        return;
-      }
-    }
-  }, [match, activeChannel, playerMode]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -305,7 +274,6 @@ function WatchPageInner({
                 kind={activeChannel.kind}
                 channel={activeChannel}
                 borderlessFullscreen={false}
-                onFatalError={handleStreamDead}
               />
             ) : (
               <div className="relative w-full aspect-video bg-black overflow-hidden border-3 sm:border-4 border-white player-plate flex flex-col items-center justify-center gap-2 sm:gap-3 p-4 sm:p-6 text-center">

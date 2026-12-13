@@ -17,8 +17,6 @@ interface HlsPlayerProps {
   borderlessFullscreen?: boolean;
   /** Starts on the light rendition so the first picture arrives right away. */
   preferFastStart?: boolean;
-  /** Fired once when the stream is unrecoverable — the parent may fail over. */
-  onFatalError?: () => void;
 }
 
 interface QualityLevelInfo {
@@ -83,7 +81,6 @@ function HlsPlayer({
   headers,
   borderlessFullscreen = false,
   preferFastStart = false,
-  onFatalError,
 }: HlsPlayerProps) {
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -114,20 +111,6 @@ function HlsPlayer({
     updateFullscreen();
     return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
-
-  // hasError only flips true after every internal retry is exhausted, so it
-  // means this channel is dead — tell the page once so it can fail over.
-  const fatalFiredRef = useRef(false);
-  useEffect(() => {
-    if (hasError) {
-      if (!fatalFiredRef.current) {
-        fatalFiredRef.current = true;
-        onFatalError?.();
-      }
-    } else {
-      fatalFiredRef.current = false;
-    }
-  }, [hasError, onFatalError]);
 
   useEffect(() => {
     if (!showQualityMenu) return;
@@ -729,11 +712,9 @@ interface VideoPlayerProps extends IframeChannelBridgeProps {
   clearKey?: { kid: string; key: string } | null;
   /** Starts on the light rendition so the first picture arrives right away. */
   preferFastStart?: boolean;
-  /** Fired when an HLS channel is unrecoverable — the page may fail over. */
-  onFatalError?: () => void;
 }
 
-export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, preferFastStart, onFatalError }: VideoPlayerProps) {
+export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, preferFastStart }: VideoPlayerProps) {
   if (kind === "iframe") {
     return <IframePlayer url={url} title={title} channel={channel} onChannels={onChannels} />;
   }
@@ -747,7 +728,6 @@ export default function VideoPlayer({ url, title, headers, kind, borderlessFulls
       headers={headers}
       borderlessFullscreen={borderlessFullscreen}
       preferFastStart={preferFastStart}
-      onFatalError={onFatalError}
     />
   );
 }
