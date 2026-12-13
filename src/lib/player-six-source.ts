@@ -341,6 +341,13 @@ async function resolveStreamUrl(stream: FeedStream, matchId: number, sportType =
     sportType,
   };
   return dedupe(`stream:${sportType}:${matchId}:${stream.streamId}`, async () => {
+    // stream/detail is the feed's most expensive call and was the only
+    // uncached hop: every liveness probe and every watch-page load re-hit it.
+    // Cache resolved playlist URLs so N viewers/probes share one upstream
+    // call per stream per window — this is what was burning the rate limit.
+    const urlCacheKey = `feed:streamurl:${sportType}:${matchId}:${stream.streamId}`;
+    const cachedUrl = await getCache<string>(urlCacheKey);
+    if (cachedUrl) return cachedUrl;
     feedReady();
     const url = `${API}/api/stream/detail?${qs(params)}`;
     const r = await fetch(url, { headers: headers() });
@@ -370,7 +377,10 @@ async function resolveStreamUrl(stream: FeedStream, matchId: number, sportType =
     for (const c of candidates) {
       const dec = rot47(c);
       const m = dec.match(/https?:\/\/[^\s"']+?\.m3u8/i);
-      if (m) return m[0];
+      if (m) {
+        await setCache(urlCacheKey, m[0], 120_000);
+        return m[0];
+      }
     }
     return null;
   });

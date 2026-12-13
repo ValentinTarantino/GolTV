@@ -13,7 +13,7 @@ export function parsePlayerFiveAgenda(data: unknown) {
     // The aggregator also labels the same Argentine second tier plainly as
     // "Primera B:" / "Primera B Metropolitana:" — that is the Primera
     // Nacional card, not a different competition.
-    const isPrimeraNacionalByEvent = /^(?:Primera\s+(?:B\s+)?Nacional|B\s+Nacional|Nacional\s+B|Primera\s+B(?:\s+Metropolitana)?)\s*:/i.test(event.evento)
+    const isPrimeraNacionalByEvent = /^(?:Primera\s+(?:B\s+)?Nacional|B\s+Nacional|Nacional\s+B|Primera\s+B(?:\s+Metropolitana)?)(?:\s*\([^)]*\))*\s*:/i.test(event.evento)
       && !/femenina/i.test(event.evento);
     // Also check competencia field if present
     const competition = event.competencia

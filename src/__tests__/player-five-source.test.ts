@@ -20,6 +20,15 @@ it("imports only Primera Nacional fixtures with playable options and Argentina d
   expect(parsePlayerFiveAgenda(null)).toEqual([]);
 });
 
+it("accepts playoff labels like 'Primera Nacional (Final 1/2):'", () => {
+  const playoff = { evento: "Primera Nacional (Final 1/2): Colón vs. Deportivo Madryn",
+    fecha: "2026-12-13 20:00:00", competencia: "Liga Profesional Argentina",
+    canales: [{ name: "Canal", iframe: "https://example.com/player" }] };
+  const result = parsePlayerFiveAgenda({ events: [playoff] });
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({ homeTeam: "Colón", awayTeam: "Deportivo Madryn", league: "Primera Nacional" });
+});
+
 it("returns each matched event option, without unrelated global channels", () => {
   const data = { events: [{ evento: "Serie A: Sassuolo vs. Fiorentina", canales: [
     { name: "ESPN", options: [
