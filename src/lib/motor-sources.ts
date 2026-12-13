@@ -10,7 +10,7 @@ import { findMotorsportStreams } from "./player-six-source";
 
 export interface MotorsportSource {
   src: string;
-  kind: "hls" | "iframe";
+  kind: "hls" | "dash" | "iframe";
   quality?: string;
 }
 

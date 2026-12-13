@@ -57,7 +57,7 @@ export interface Match {
   channels: Channel[];
   broadcastChannels?: string[];
   _streamId?: string;
-  _preferredPlayer?: "5" | "6";
+  _preferredPlayer?: "0" | "5" | "6";
   _eventSlug?: string;
   _eventSources?: { id: string; name: string; embedIframe: string }[];
 }
@@ -70,8 +70,10 @@ export interface Channel {
   id: string;
   name: string;
   url: string;
-  kind?: "hls" | "iframe";
+  kind?: "hls" | "dash" | "iframe";
   headers?: Record<string, string>;
+  /** ClearKey material for encrypted DASH channels (base64url kid/key). */
+  clearKey?: { kid: string; key: string } | null;
 }
 
 export interface Standing {

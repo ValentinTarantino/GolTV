@@ -361,11 +361,17 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
       league = SUPPORTED_LEAGUES.find((l) => l.id === 255) ?? league;
     }
     if (!league) continue;
-    // Primera Nacional (Argentina) always opens on Reproductor 6 (mode "5",
-    // the label visitors see); the selector stays available for anyone who
-    // wants another source.
+    // Liga Profesional (Argentina) opens on Reproductor 0 — its channels are
+    // the ones that carry the local broadcasts. Primera Nacional keeps
+    // Reproductor 6 (mode "5"); the selector stays available either way.
     const preferredPlayer =
-      league.id === 129 ? ("5" as const) : "preferredPlayer" in entry ? entry.preferredPlayer : undefined;
+      league.id === 128
+        ? ("0" as const)
+        : league.id === 129
+          ? ("5" as const)
+          : "preferredPlayer" in entry
+            ? entry.preferredPlayer
+            : undefined;
     const status = entry.fixtureStatus ?? inferStatus(entry.dateISO);
     // Postponed and cancelled entries are dropped outright. Finished
     // fixtures stay listed: the final whistle does not end the broadcast —

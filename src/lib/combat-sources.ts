@@ -13,7 +13,7 @@ import { publicFrameUrl } from "./public-url";
 
 export interface CombatSource {
   src: string;
-  kind: "hls" | "iframe";
+  kind: "hls" | "dash" | "iframe";
   quality?: string;
 }
 

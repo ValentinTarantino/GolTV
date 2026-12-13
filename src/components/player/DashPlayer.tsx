@@ -141,9 +141,17 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
         });
 
         // The player document of the channel ships its ClearKey; with it the
-        // browser decrypts the CENC segments without a license server.
+        // browser decrypts the CENC segments without a license server. The
+        // manifests only advertise Widevine/PlayReady UUIDs, so every license
+        // key system is mapped onto ClearKey — the only CDM that can use the
+        // shipped keys.
         if (clearKey) {
           instance.configure("drm.clearKeys", { [clearKey.kid]: clearKey.key });
+          instance.configure("drm.keySystemsMapping", {
+            "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed": "org.w3.clearkey",
+            "urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95": "org.w3.clearkey",
+            "com.apple.streamingkeydelivery": "org.w3.clearkey",
+          });
         }
 
         instance.addEventListener("error", (event: { type: string }) => {
@@ -170,7 +178,13 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
         });
 
         setIsLoading(false);
-        video.play().catch(() => {});
+        video.play().catch(() => {
+          // Autoplay with sound is blocked until the user interacts: retry
+          // muted so the channel still starts instead of staying black.
+          video.muted = true;
+          setIsMuted(true);
+          video.play().catch(() => {});
+        });
       } catch (error) {
         console.error("[canales] dash player failed:", error);
         if (!cancelled) {

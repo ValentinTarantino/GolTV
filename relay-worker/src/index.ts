@@ -327,7 +327,7 @@ async function fetchUpstreamRanges(
   const ranged = probe.status === 206 && Number.isFinite(total) && total > 0;
 
   // A 206 without a parseable total would buffer only a slice — refuse it.
-  if (probe.status === 206) return null;
+  if (probe.status === 206 && !ranged) return null;
 
   // Range ignored: the probe body already is the whole object.
   if (!ranged) {

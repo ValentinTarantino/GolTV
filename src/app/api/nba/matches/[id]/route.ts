@@ -6,7 +6,7 @@ export const maxDuration = 60;
 
 interface StreamSource {
   src: string;
-  kind: "hls" | "iframe";
+  kind: "hls" | "dash" | "iframe";
   quality?: string;
 }
 

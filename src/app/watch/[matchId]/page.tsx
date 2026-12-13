@@ -13,6 +13,7 @@ import LiveBadge from "@/components/matches/LiveBadge";
 import ViewerBadge from "@/components/matches/ViewerBadge";
 import SiteViewerBadge from "@/components/matches/SiteViewerBadge";
 import { withMatchParam } from "@/lib/viewer-id";
+import { matchPlLeague } from "@/lib/constants";
 import { PlayerSkeleton } from "@/components/ui/Skeleton";
 import NetworkNotice from "@/components/ui/NetworkNotice";
 import NetworkModal from "@/components/ui/NetworkModal";
@@ -48,8 +49,8 @@ function WatchPageInner({
   // fixture cards set it via _preferredPlayer, this covers shared/direct URLs.
   const leagueParam = (searchParams.get("league") ?? "").trim().toLowerCase();
   const isPrimeraNacional = /^(primera (b )?nacional|liga de reserva)$/.test(leagueParam);
-  const [playerMode, setPlayerMode] = useState<"2" | "3" | "5" | "6" | "8">(
-    playerParam === "2" || playerParam === "3" || playerParam === "5" || playerParam === "6" || playerParam === "8"
+  const [playerMode, setPlayerMode] = useState<"0" | "2" | "3" | "5" | "6" | "8">(
+    playerParam === "0" || playerParam === "2" || playerParam === "3" || playerParam === "5" || playerParam === "6" || playerParam === "8"
       ? playerParam
       : isPrimeraNacional
         ? "5"
@@ -81,6 +82,18 @@ function WatchPageInner({
             if (data.match) {
               setMatch(data.match);
               setActiveChannel(data.match.channels[0] ?? null);
+              // Liga Profesional defaults to Reproductor 0 even on links
+              // without ?player= — the fixture card carries it via
+              // _preferredPlayer, this covers shared/direct URLs. The league
+              // name goes through the agenda classifier because provider
+              // labels vary ("Liga Profesional 2026", etc.).
+              const leagueId =
+                data.match.league?.id ||
+                matchPlLeague(data.match.league?.name ?? "")?.id ||
+                0;
+              if (!playerParam && leagueId === 128 && playerMode !== "0") {
+                setPlayerMode("0");
+              }
             } else {
               setLoadError(true);
             }
@@ -233,6 +246,7 @@ function WatchPageInner({
             <div data-theater-hide className="mb-3 flex flex-wrap gap-2" id="player-mode-selector">
               {/* Display numbers are independent of the existing provider IDs. */}
               {([
+                { mode: "0", label: t.player.playerZero },
                 { mode: "6", label: t.player.playerTwoB },
                 // Display order: P2 = grid source (mode "3"), P3 = old P2
                 // (mode "8"), P4 = old P3 (mode "2").
@@ -273,6 +287,7 @@ function WatchPageInner({
                 headers={activeChannel.headers}
                 kind={activeChannel.kind}
                 channel={activeChannel}
+                clearKey={activeChannel.clearKey}
                 borderlessFullscreen={false}
               />
             ) : (

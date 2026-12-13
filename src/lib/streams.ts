@@ -1152,16 +1152,8 @@ export function rewriteCanalManifest(
     }
   };
 
-  // Init segments are immutable media too; they go to the cacheable path.
-  const sealSegment = (value: string): string => {
-    if (/^(data|blob):/i.test(value)) return value;
-    try {
-      return canalSegmentRelayUrl(new URL(value, upstream).toString(), options);
-    } catch {
-      return value;
-    }
-  };
-
+  // Init segments are tiny and fetched once per session: they stay on the
+  // no-store relay (`seal`) instead of the R2 populate path.
   const sealTemplate = (value: string): string => {
     if (/^(data|blob):/i.test(value)) return value;
     // The template carries XML entities (`&amp;`) that the manifest parser
@@ -1187,7 +1179,7 @@ export function rewriteCanalManifest(
 
   return resolved
     .replace(/<BaseURL>([^<]+)<\/BaseURL>/g, (_match, url: string) => `<BaseURL>${seal(url)}</BaseURL>`)
-    .replace(/initialization="([^"]+)"/g, (_match, url: string) => `initialization="${sealSegment(url)}"`)
+    .replace(/initialization="([^"]+)"/g, (_match, url: string) => `initialization="${seal(url)}"`)
     .replace(/media="([^"]+)"/g, (_match, url: string) => `media="${sealTemplate(url)}"`);
 }
 

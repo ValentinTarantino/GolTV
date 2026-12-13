@@ -119,9 +119,10 @@ describe("canales source", () => {
         ...rewritten.matchAll(/\/api\/canales\/(?:stream|seg)\?t=([A-Za-z0-9_-]+)/g),
       ].map((match) => match[1]);
       expect(tokens).toHaveLength(3);
-      // BaseURL stays on the no-store relay; init and media are cacheable.
+      // BaseURL and init stay on the no-store relay (init populates are not
+      // reachable for every CDN); media goes to the cacheable segment path.
       expect(rewritten.match(/<BaseURL>\/api\/canales\/stream\?t=/)).not.toBeNull();
-      expect(rewritten.match(/initialization="\/api\/canales\/seg\?t=/)).not.toBeNull();
+      expect(rewritten.match(/initialization="\/api\/canales\/stream\?t=/)).not.toBeNull();
       expect(rewritten.match(/media="\/api\/canales\/seg\?t=/)).not.toBeNull();
     });
   });

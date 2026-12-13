@@ -1,10 +1,11 @@
 import { findPlayerFiveStreams } from "@/lib/player-five-source";
+import { findPlayerZeroChannels } from "@/lib/player-zero-source";
 import { findPrimaryStreams } from "@/lib/primary-player-source";
 import { findGridStreams } from "@/lib/grid-source";
 import { findLpfStreams } from "@/lib/lpf-source";
 import { findPlayerTwoStreams } from "@/lib/player-two-source";
 import { findPlayerSixStreams } from "@/lib/player-six-source";
-import { LIVE_STATUSES, getLeagueIdByName, getLeagueLogo as rawLeagueLogo } from "@/lib/constants";
+import { LIVE_STATUSES, getLeagueIdByName, getLeagueLogo as rawLeagueLogo, matchPlLeague } from "@/lib/constants";
 import { proxyImageUrl, publicChannels } from "@/lib/public-url";
 
 /** League badge URLs go through the image proxy so CDN hosts stay hidden. */
@@ -105,7 +106,15 @@ async function computeMatch(
 
   const { streamId, player } = queryValidation.data;
   let { home, away, league } = queryValidation.data;
-  const playerMode = player === "2" || player === "3" || player === "5" || player === "6" || player === "8" ? player : "2";
+  const validPlayer =
+    player === "0" || player === "2" || player === "3" || player === "5" || player === "6" || player === "8"
+      ? player
+      : null;
+  // Liga Profesional defaults to Reproductor 0 when the link does not ask for
+  // a player; explicit ?player= always wins.
+  const defaultPlayer =
+    player === undefined && league && matchPlLeague(league, home, away)?.id === 128 ? "0" : "2";
+  const playerMode = validPlayer ?? defaultPlayer;
   const id = parseInt(matchId, 10);
 
   if (isNaN(id) && !streamId) {
@@ -147,6 +156,33 @@ async function computeMatch(
   const homeTeam = home || "Home";
   const awayTeam = away || "Away";
   const leagueName = league || "Internacional";
+
+  // Player 0: the blog's sports channels, independent of the fixture — they
+  // are live TV signals, not per-match streams, so no team lookup applies.
+  if (playerMode === "0") {
+    const channels = await findPlayerZeroChannels();
+    const leagueId = getLeagueIdByName(leagueName);
+    const syntheticMatch: Match = {
+      id: id || 0,
+      league: {
+        id: leagueId,
+        name: leagueName,
+        country: "Internacional",
+        logo: getLeagueLogo(leagueId),
+        flag: "",
+        slug: leagueName.toLowerCase().replace(/\s+/g, "-"),
+      },
+      homeTeam: { id: 0, name: homeTeam, logo: "" },
+      awayTeam: { id: 0, name: awayTeam, logo: "" },
+      date: fixtureDateISO ?? new Date().toISOString(),
+      timestamp: fixtureTimestamp,
+      status: displayStatus,
+      score: displayScore,
+      channels,
+    };
+
+    return respond(syntheticMatch);
+  }
 
   if (playerMode === "6" && home && away) {
     const channels = await findPrimaryStreams(homeTeam, awayTeam);
