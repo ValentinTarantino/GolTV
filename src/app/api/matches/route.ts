@@ -17,7 +17,7 @@ import { findSportplusScoreEvent, listSportplusScores, type SportplusScoreEvent 
 import { getCache, setCache } from "@/lib/cache";
 import { openImageToken, proxyImageUrl } from "@/lib/public-url";
 import { prefetchImage } from "@/lib/image-cache";
-import { matchTeamsPair } from "@/lib/team-matching";
+import { matchTeamsPair, teamsMatch } from "@/lib/team-matching";
 import { classifyAgendaLeague, hashSlug } from "@/lib/agenda-fixture";
 import { isIPBanned } from "@/lib/chat";
 import { touchRequestPresence } from "@/lib/presence";
@@ -505,11 +505,20 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
         }
       }
       if (!event) continue;
+      // The pair matcher is order-insensitive but feeds may list the fixture
+      // with the sides swapped — resolve the orientation before applying
+      // the score or a reversed listing inverts the result.
+      const aligned =
+        teamsMatch(m.homeTeam.name, event.home) && teamsMatch(m.awayTeam.name, event.away);
+      const homeScore = aligned ? event.homeScore : event.awayScore;
+      const awayScore = aligned ? event.awayScore : event.homeScore;
+      const homePen = aligned ? event.homePen : event.awayPen;
+      const awayPen = aligned ? event.awayPen : event.homePen;
       m.score = {
-        home: event.homeScore,
-        away: event.awayScore,
-        ...(event.homePen != null || event.awayPen != null
-          ? { penalties: { home: event.homePen, away: event.awayPen } }
+        home: homeScore,
+        away: awayScore,
+        ...(homePen != null || awayPen != null
+          ? { penalties: { home: homePen, away: awayPen } }
           : {}),
       };
       if (event.statusShort === "FT") {
@@ -629,7 +638,14 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
         if (!Number.isNaN(startTs) && Date.now() - startTs > 140 * 60_000) statusShort = "FT";
       }
 
-      m.score = { home: event.homeScore, away: event.awayScore };
+      // Same orientation rule as the ESPN pass: the provider may list the
+      // fixture with home/away swapped.
+      const aligned =
+        teamsMatch(m.homeTeam.name, event.home) && teamsMatch(m.awayTeam.name, event.away);
+      m.score = {
+        home: aligned ? event.homeScore : event.awayScore,
+        away: aligned ? event.awayScore : event.homeScore,
+      };
       if (statusShort === "FT") {
         m.status = { short: "FT", long: "Finalizado", elapsed: null };
       } else {

@@ -1,4 +1,5 @@
 import { openLpfUrl, sealLpfSegmentUrl, sealLpfUrl } from "./sealed-url";
+import { apiCdnUrl } from "./api-cdn";
 import {
   deferSegmentUrl,
   r2SegmentUrl,
@@ -25,7 +26,7 @@ export function isLpfStreamHost(url: URL): boolean {
 
 /** Client-facing relay URL for an upstream LPF playlist or segment. */
 export function lpfRelayUrl(url: string): string {
-  return `${RELAY_PATH}?t=${sealLpfUrl(url)}`;
+  return apiCdnUrl(`${RELAY_PATH}?t=${sealLpfUrl(url)}`);
 }
 
 /**

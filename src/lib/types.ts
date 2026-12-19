@@ -74,6 +74,9 @@ export interface Channel {
   headers?: Record<string, string>;
   /** ClearKey material for encrypted DASH channels (base64url kid/key). */
   clearKey?: { kid: string; key: string } | null;
+  /** Multi-KID ClearKey table (base64url kid → key) for channels whose
+   *  stream rotates several key IDs. */
+  clearKeys?: Record<string, string> | null;
 }
 
 export interface Standing {

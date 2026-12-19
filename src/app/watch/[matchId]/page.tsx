@@ -288,6 +288,7 @@ function WatchPageInner({
                 kind={activeChannel.kind}
                 channel={activeChannel}
                 clearKey={activeChannel.clearKey}
+                clearKeys={activeChannel.clearKeys}
                 borderlessFullscreen={false}
               />
             ) : (

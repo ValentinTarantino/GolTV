@@ -10,6 +10,8 @@ interface DashPlayerProps {
   title?: string;
   /** ClearKey of an encrypted channel; the browser decrypts CENC with it. */
   clearKey?: { kid: string; key: string } | null;
+  /** Multi-KID ClearKey table for streams that rotate several key IDs. */
+  clearKeys?: Record<string, string> | null;
 }
 
 /** Minimal shape of the Shaka player we drive, so the import stays dynamic. */
@@ -47,7 +49,7 @@ function qualityLabel(track: DashVariantTrack): string {
  * requests and the ABR; every request goes through the site relay, which is
  * why the manifest URL is a same-origin `/api/canales/stream` reference.
  */
-export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
+export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlayerProps) {
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -107,7 +109,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
 
     // A new stream gets a fresh auto-retry budget; retries of the same
     // stream keep counting so a dead channel still ends on the error UI.
-    const streamKey = `${url}|${clearKey?.kid ?? ""}`;
+    const streamKey = `${url}|${clearKey?.kid ?? ""}|${clearKeys ? Object.keys(clearKeys).length : 0}`;
     if (autoRetryKeyRef.current !== streamKey) {
       autoRetryKeyRef.current = streamKey;
       autoRetriesRef.current = 0;
@@ -186,8 +188,9 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
         // manifests only advertise Widevine/PlayReady UUIDs, so every license
         // key system is mapped onto ClearKey — the only CDM that can use the
         // shipped keys.
-        if (clearKey) {
-          instance.configure("drm.clearKeys", { [clearKey.kid]: clearKey.key });
+        const keyTable = { ...(clearKeys ?? {}), ...(clearKey ? { [clearKey.kid]: clearKey.key } : {}) };
+        if (Object.keys(keyTable).length > 0) {
+          instance.configure("drm.clearKeys", keyTable);
           instance.configure("drm.keySystemsMapping", {
             "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed": "org.w3.clearkey",
             "urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95": "org.w3.clearkey",
@@ -237,7 +240,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
       playerRef.current = null;
       if (instance) teardownRef.current = instance.destroy().catch(() => {});
     };
-  }, [url, clearKey, retryToken]);
+  }, [url, clearKey, clearKeys, retryToken]);
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;

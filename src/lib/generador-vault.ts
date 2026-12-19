@@ -1,0 +1,272 @@
+import { gunzipSync } from "node:zlib";
+import { webcrypto } from "node:crypto";
+
+/**
+ * Client for the "Encrypt-HTML-AES---256" vault that powers
+ * `Generador-de-Links-PRO/watch.html` — the player the sports blogs actually
+ * embed today (the old `Automatizador-de-Tokens` vault it replaced now
+ * serves dead stream tokens).
+ *
+ * Each channel publishes two public blobs on GitHub Pages:
+ *   v/<SLUG>.bin  — V6GP payload: meta + quad-encrypted channel HTML
+ *   k/<kt>.bin    — V6KY key blob: AES-GCM wrapped under a key derived from
+ *                   SHA-256(ciphertext) through the 8-pass scramble below
+ *
+ * The content key inside the key blob is wrapped per allowed domain
+ * (PBKDF2(host) → AES-GCM). The blog's own domain is in the allowlist, so the
+ * server can unwrap it directly — no browser or origin spoofing needed.
+ *
+ * The decrypted HTML is the channel's self-contained Shaka player document;
+ * this module extracts its `manifestUri` and ClearKey table instead of
+ * rendering it.
+ */
+
+const VAULT_BASE = "https://el20chinitdt.github.io/Encrypt-HTML-AES---256";
+const subtle = webcrypto.subtle;
+const te = new TextEncoder();
+const td = new TextDecoder();
+
+/** Domains tried as PBKDF2 passwords for the per-domain key locks. */
+const LOCK_HOSTS = [
+  "el20chinitdt.github.io",
+  "isdntek.com",
+  "canalesenvivodeargentina.blogspot.com",
+  "blogspot.com",
+  "github.io",
+];
+
+function b64uToU8(value: string): Uint8Array {
+  return Uint8Array.from(
+    atob(String(value).replace(/-/g, "+").replace(/_/g, "/")),
+    (c) => c.charCodeAt(0)
+  );
+}
+
+/**
+ * The 8-round Feistel-ish scramble the vault uses as a GPU-hash. The client
+ * verifies it against a WebGL shader implementation, but both compute the
+ * same function — the CPU port is authoritative.
+ */
+function gpu8PassHash(input: Uint8Array): Uint8Array {
+  const cur = Uint8Array.from(input);
+  const nxt = new Uint8Array(32);
+  const rot8 = (v: number, k: number) => ((v << k) | (v >>> (8 - k))) & 255;
+  for (let r = 0; r < 8; r++) {
+    for (let x = 0; x < 8; x++) {
+      const nx = (x + 1 + r) & 7;
+      const px = (x ^ (1 + (r & 3))) & 7;
+      const ao = x * 4;
+      const bo = nx * 4;
+      const co = px * 4;
+      let k0 = (r + x) & 7;
+      if (k0 === 0) k0 = 1;
+      let k1 = (r * 3 + x + 1) & 7;
+      if (k1 === 0) k1 = 3;
+      const v0 = (rot8((cur[ao] + cur[bo + 1] + r * 37 + x * 13) & 255, k0) ^ cur[co + 2] ^ 0xa5) & 255;
+      const v1 = (rot8((cur[ao + 1] + cur[bo + 2] + v0 + 53) & 255, k1) ^ cur[co + 3] ^ 0x5a) & 255;
+      const v2 = rot8((((cur[ao + 2] ^ cur[bo + 3] ^ v1) + cur[co] + r * 19) & 255), k0);
+      const v3 = (((cur[ao + 3] + v2 + cur[bo] + cur[co + 1] + 0x9e) & 255) ^ rot8(v0, k1)) & 255;
+      nxt[ao] = v0;
+      nxt[ao + 1] = v1;
+      nxt[ao + 2] = v2;
+      nxt[ao + 3] = v3;
+    }
+    cur.set(nxt);
+  }
+  return cur;
+}
+
+async function fetchBuf(url: string): Promise<Uint8Array> {
+  let lastError: unknown;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+      lastError = new Error(`HTTP ${res.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300 * (i + 1)));
+  }
+  throw lastError instanceof Error ? lastError : new Error("vault fetch failed");
+}
+
+/**
+ * Quad-layer payload decrypt: HKDF-SHA512 derives four keys (AES-GCM →
+ * AES-CTR → AES-CBC → AES-GCM) that unwrap the ciphertext onion-style.
+ */
+async function quadDecrypt(
+  masterKey: CryptoKey,
+  meta: VaultMeta,
+  ct: Uint8Array,
+  aad: string
+): Promise<Uint8Array> {
+  const salt = b64uToU8(meta.s);
+  const aadBytes = te.encode(aad);
+  const derive = (info: string, alg: string) =>
+    subtle.deriveKey(
+      { name: "HKDF", hash: "SHA-512", salt, info: te.encode(info) },
+      masterKey,
+      { name: alg, length: 256 },
+      false,
+      ["decrypt"]
+    );
+  const [k1, k2, k3, k4] = await Promise.all([
+    derive("V6-L1-GCM", "AES-GCM"),
+    derive("V6-L2-CBC", "AES-CBC"),
+    derive("V6-L3-CTR", "AES-CTR"),
+    derive("V6-L4-GCM", "AES-GCM"),
+  ]);
+  const d4 = await subtle.decrypt(
+    { name: "AES-GCM", iv: b64uToU8(meta.i4), additionalData: aadBytes },
+    k4,
+    ct
+  );
+  const d3 = await subtle.decrypt(
+    { name: "AES-CTR", counter: b64uToU8(meta.c3), length: 64 },
+    k3,
+    d4
+  );
+  const d2 = await subtle.decrypt({ name: "AES-CBC", iv: b64uToU8(meta.i2) }, k2, d3);
+  return new Uint8Array(
+    await subtle.decrypt(
+      { name: "AES-GCM", iv: b64uToU8(meta.i1), additionalData: aadBytes },
+      k1,
+      d2
+    )
+  );
+}
+
+interface VaultMeta {
+  s: string;
+  i1: string;
+  i2: string;
+  c3: string;
+  i4: string;
+  kt: string;
+}
+
+/** Unwraps the per-domain content key; returns it as an HKDF base key. */
+async function unwrapContentKey(locks: VaultLock[]): Promise<CryptoKey | null> {
+  for (const host of LOCK_HOSTS) {
+    for (const lock of locks) {
+      try {
+        const ikm = await subtle.importKey("raw", te.encode(host), "PBKDF2", false, ["deriveKey"]);
+        const wk = await subtle.deriveKey(
+          { name: "PBKDF2", salt: b64uToU8(lock.s), iterations: 150000, hash: "SHA-512" },
+          ikm,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["decrypt"]
+        );
+        const itemKey = await subtle.decrypt(
+          { name: "AES-GCM", iv: b64uToU8(lock.i) },
+          wk,
+          b64uToU8(lock.w)
+        );
+        return await subtle.importKey("raw", itemKey, "HKDF", false, ["deriveKey"]);
+      } catch {
+        // wrong host for this lock — try the next pair
+      }
+    }
+  }
+  return null;
+}
+
+interface VaultLock {
+  s: string;
+  i: string;
+  w: string;
+}
+
+export interface GeneradorChannel {
+  /** HLS manifest URL of the live channel. */
+  manifestUri: string;
+  /** KID (hex) → key (hex) ClearKey table from the player document. */
+  clearKeys: Record<string, string>;
+}
+
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const cache = new Map<string, { at: number; value: GeneradorChannel }>();
+
+/**
+ * Resolves a vault slug (e.g. `ESPN-PREMIUM`) to its live HLS manifest and
+ * ClearKey set. Returns null when the slug does not exist or decryption
+ * fails — callers treat that as "channel unavailable".
+ */
+export async function resolveGeneradorChannel(slug: string): Promise<GeneradorChannel | null> {
+  const key = slug.trim();
+  if (!key) return null;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+
+  try {
+    // The payload blob is epoch-scoped: the client asks with the current
+    // minute and falls back to a random nonce. Same here.
+    const cb = Math.floor(Date.now() / 60000);
+    const vBuf = await fetchBuf(`${VAULT_BASE}/v/${key}.bin?t=${cb}`);
+    const dv = new DataView(vBuf.buffer, vBuf.byteOffset, vBuf.byteLength);
+    if (dv.getUint32(0) !== 0x56364750 || vBuf[4] !== 6) return null;
+    const ep = dv.getUint32(5);
+    const ex = dv.getFloat64(9);
+    const ml = dv.getUint32(17);
+    const meta = JSON.parse(td.decode(vBuf.subarray(21, 21 + ml))) as VaultMeta;
+    const ct = vBuf.subarray(21 + ml);
+
+    const ctHash = new Uint8Array(await subtle.digest("SHA-256", ct));
+    const gpuKey = gpu8PassHash(ctHash);
+
+    const kBuf = await fetchBuf(`${VAULT_BASE}/k/${meta.kt}.bin?t=${ep}`);
+    const kdv = new DataView(kBuf.buffer, kBuf.byteOffset, kBuf.byteLength);
+    if (kdv.getUint32(0) !== 0x56364b59 || kBuf[4] !== 6 || kdv.getUint32(5) !== ep) return null;
+    const kIv = kBuf.subarray(9, 21);
+    const kCt = kBuf.subarray(21);
+    const kk = await subtle.importKey("raw", gpuKey, "AES-GCM", false, ["decrypt"]);
+    const kDec = await subtle.decrypt(
+      { name: "AES-GCM", iv: kIv, additionalData: te.encode(`V6KY|${ep}|${key}`) },
+      kk,
+      kCt
+    );
+    const ko = JSON.parse(td.decode(kDec)) as { locks?: VaultLock[]; ek?: string };
+
+    let masterKey: CryptoKey | null = null;
+    if (ko.locks?.length) {
+      masterKey = await unwrapContentKey(ko.locks);
+    } else if (ko.ek) {
+      masterKey = await subtle.importKey("raw", b64uToU8(ko.ek), "HKDF", false, ["deriveKey"]);
+    }
+    if (!masterKey) return null;
+
+    const pt = await quadDecrypt(masterKey, meta, ct, `V6|${ep}|${ex}|${key}`);
+    const pa = pt[0];
+    const pb = pt[1];
+    const gz = pt.subarray(2 + pa, pt.length - pb);
+    const raw = gz[0] === 1 ? new Uint8Array(gunzipSync(gz.subarray(1))) : gz.subarray(1);
+    const html = td.decode(raw);
+
+    const parsed = parsePlayerHtml(html);
+    if (!parsed) return null;
+    cache.set(key, { at: Date.now(), value: parsed });
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Pulls `manifestUri` and the `clearKeys` table out of the player HTML. */
+function parsePlayerHtml(html: string): GeneradorChannel | null {
+  const manifestMatch = /manifestUri\s*=\s*["'`]([^"'`]+)["'`]/.exec(html);
+  if (!manifestMatch) return null;
+  const manifestUri = manifestMatch[1];
+
+  const blockMatch = /clearKeys\s*=\s*\{([\s\S]*?)\}/.exec(html);
+  const clearKeys: Record<string, string> = {};
+  if (blockMatch) {
+    const pairRe = /["'`]([0-9a-fA-F]{32})["'`]\s*:\s*["'`]([0-9a-fA-F]{32})["'`]/g;
+    let pair: RegExpExecArray | null;
+    while ((pair = pairRe.exec(blockMatch[1])) !== null) {
+      clearKeys[pair[1].toLowerCase()] = pair[2].toLowerCase();
+    }
+  }
+  return { manifestUri, clearKeys };
+}

@@ -20,6 +20,7 @@ const API_CDN_PREFIXES = [
   "/api/combat/matches",
   "/api/motor/matches",
   "/api/hls?",
+  "/api/lpf/stream",
   "/api/img",
   "/api/presence",
   "/api/viewers?",

@@ -7,6 +7,7 @@
  */
 
 import { sealLpfSegmentUrl, sealLpfUrl } from "./sealed-url";
+import { apiCdnUrl } from "./api-cdn";
 import {
   deferSegmentUrl,
   r2SegmentUrl,
@@ -67,11 +68,11 @@ export function isAllowedStreamUrl(url: URL): boolean {
  */
 export function toHlsProxyUrl(absoluteUrl: string): string {
   try {
-    return `/api/hls?t=${sealLpfUrl(absoluteUrl)}`;
+    return apiCdnUrl(`/api/hls?t=${sealLpfUrl(absoluteUrl)}`);
   } catch {
     // Without LPF_PROXY_SECRET we cannot seal; fall back to the plaintext
     // form so playback keeps working in misconfigured environments.
-    return `/api/hls?u=${encodeURIComponent(absoluteUrl)}`;
+    return apiCdnUrl(`/api/hls?u=${encodeURIComponent(absoluteUrl)}`);
   }
 }
 
@@ -82,9 +83,9 @@ export function toHlsProxyUrl(absoluteUrl: string): string {
  */
 export function toEmbedRelayUrl(pageUrl: string): string {
   try {
-    return `/api/hls?t=${sealLpfUrl(pageUrl)}`;
+    return apiCdnUrl(`/api/hls?t=${sealLpfUrl(pageUrl)}`);
   } catch {
-    return `/api/hls?e=${encodeURIComponent(pageUrl)}`;
+    return apiCdnUrl(`/api/hls?e=${encodeURIComponent(pageUrl)}`);
   }
 }
 
@@ -131,9 +132,9 @@ function toRelay(
     const isPlaylist = /\.m3u8(?:[?#]|$)/i.test(absolute);
     if (isPlaylist) {
       try {
-        return `/api/hls?t=${sealLpfUrl(absolute)}`;
+        return apiCdnUrl(`/api/hls?t=${sealLpfUrl(absolute)}`);
       } catch {
-        return `/api/hls?u=${encodeURIComponent(absolute)}`;
+        return apiCdnUrl(`/api/hls?u=${encodeURIComponent(absolute)}`);
       }
     }
     try {

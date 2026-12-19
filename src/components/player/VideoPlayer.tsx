@@ -710,16 +710,18 @@ interface VideoPlayerProps extends IframeChannelBridgeProps {
   borderlessFullscreen?: boolean;
   /** ClearKey material for encrypted DASH channels. */
   clearKey?: { kid: string; key: string } | null;
+  /** Multi-KID ClearKey table for streams that rotate several key IDs. */
+  clearKeys?: Record<string, string> | null;
   /** Starts on the light rendition so the first picture arrives right away. */
   preferFastStart?: boolean;
 }
 
-export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, preferFastStart }: VideoPlayerProps) {
+export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, clearKeys, preferFastStart }: VideoPlayerProps) {
   if (kind === "iframe") {
     return <IframePlayer url={url} title={title} channel={channel} onChannels={onChannels} />;
   }
   if (kind === "dash") {
-    return <DashPlayer url={url} title={title} clearKey={clearKey ?? null} />;
+    return <DashPlayer url={url} title={title} clearKey={clearKey ?? null} clearKeys={clearKeys ?? null} />;
   }
   return (
     <HlsPlayer

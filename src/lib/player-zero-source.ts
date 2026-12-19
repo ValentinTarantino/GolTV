@@ -1,16 +1,33 @@
-import { resolveEmbedChannel } from "./embed-vault";
+import { resolveGeneradorChannel } from "./generador-vault";
 import type { Channel } from "./types";
 
 /**
- * Source of "Reproductor 0": the sports channels published by the encrypted
- * channel vault (`embed-vault.ts`). Every channel resolves to an MPEG-DASH
- * manifest with a ClearKey, played through goltv's own Shaka player —
- * nothing here is an iframe.
+ * Source of "Reproductor 0": the sports channels published by the
+ * `Generador-de-Links-PRO` vault (`generador-vault.ts`) — the same encrypted
+ * player documents the sports blogs embed today. Each channel resolves to a
+ * live HLS manifest with a ClearKey set, played through goltv's own Shaka
+ * player — nothing here is an iframe.
  *
- * The visible lineup comes from `PLAYER_ZERO_CHANNELS` (comma-separated embed
- * slugs or channel-name fragments, case-insensitive); unset it falls back to
- * the sports set the vault currently publishes.
+ * The visible lineup comes from `PLAYER_ZERO_CHANNELS` (comma-separated
+ * entries matched case-insensitively against the map below); unset it falls
+ * back to the sports set the vault currently publishes.
  */
+
+/** App-side slug → vault channel id (the `v/<ID>.bin` filename). */
+const SLUG_MAP: Record<string, string> = {
+  "espn-premium": "ESPN-PREMIUM",
+  "tnt-sports": "TNT-SPORTS",
+  "tyc-sports": "TYC-SPORTS",
+  espn: "ESPN",
+  "espn-2": "ESPN-2",
+  "espn-3": "ESPN-3",
+  "espn-4": "ESPN-4",
+  dsport: "DSPORTS",
+  "dsport-2": "DSPORTS-2",
+  "fox-sports": "FOX-Sports",
+  "fox-sports-2": "FOX-Sports-2",
+  "fox-sports-3": "FOX-Sports-3",
+};
 
 const DEFAULT_SLUGS = [
   "espn-premium",
@@ -27,6 +44,18 @@ const DEFAULT_SLUGS = [
   "fox-sports-3",
 ];
 
+/** Extra vault channels the env override may name directly. */
+const KNOWN_VAULT_SLUGS = [
+  "ESPN-PREMIUM", "ESPN", "ESPN-2", "ESPN-3", "ESPN-4", "ESPN-5", "ESPN-6", "ESPN-7",
+  "TNT-SPORTS", "TNT", "TYC-SPORTS", "TyC-Sports-2", "TyC-Sports-Internacional",
+  "DSPORTS", "DSPORTS-2", "FOX-Sports", "FOX-Sports-2", "FOX-Sports-3",
+  "A24", "Cronica-TV", "Space", "Star-Channel", "PX-Sports",
+  "Flow-Sports", "Flow-Sports-2", "Flow-Sports-3", "SHOWSPORT-HD",
+  "Claro-Sports", "Eurosport-1", "America-Sports", "Adrenalina-Sports-Network",
+];
+
+const VAULT_SLUG_LOOKUP = new Map(KNOWN_VAULT_SLUGS.map((slug) => [slug.toLowerCase(), slug]));
+
 function wantedEntries(): string[] {
   const raw = process.env.PLAYER_ZERO_CHANNELS?.trim();
   const list = raw
@@ -35,62 +64,63 @@ function wantedEntries(): string[] {
   return [...new Set(list)];
 }
 
-function extractToken(value: string | undefined): string {
-  if (!value) return "";
-  let token = value.trim();
-  const idx = token.indexOf("token=");
-  if (idx >= 0) token = token.slice(idx + 6).split("&")[0];
-  try {
-    token = decodeURIComponent(token);
-  } catch {
-    // keep the raw value
-  }
-  return token.trim();
+/** Maps a user-facing entry to a vault slug, or null when unknown. */
+function vaultSlugFor(entry: string): string | null {
+  const mapped = SLUG_MAP[entry];
+  if (mapped) return mapped;
+  return VAULT_SLUG_LOOKUP.get(entry) ?? null;
+}
+
+/** `ESPN-PREMIUM` → `ESPN Premium` for the channel selector. */
+function displayName(slug: string): string {
+  return slug
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\bTv\b/g, "TV")
+    .replace(/\bHd\b/g, "HD");
 }
 
 /**
- * `kid:key` hex pair of the channel's ClearKey, when it publishes one.
- * Shaka's `drm.clearKeys` wants base64url values, so the hex is converted
- * here — a hex KID reaches the CDM as invalid base64url and key requests
- * fail with error 6006.
+ * Shaka's `drm.clearKeys` wants `{[kid]: key}`; the vault ships hex pairs, so
+ * they are converted to base64url — a hex KID reaches the CDM as invalid
+ * base64url and key requests fail with error 6006.
  */
-function parseClearKey(raw: string | undefined): { kid: string; key: string } | null {
-  if (!raw) return null;
-  const [kidHex, keyHex] = raw.split(":");
-  if (!kidHex || !keyHex) return null;
-  const kid = Buffer.from(kidHex.replace(/-/g, ""), "hex");
-  const key = Buffer.from(keyHex, "hex");
-  if (kid.length !== 16 || key.length !== 16) return null;
-  return { kid: kid.toString("base64url"), key: key.toString("base64url") };
+function clearKeysBase64Url(pairs: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [kidHex, keyHex] of Object.entries(pairs)) {
+    const kid = Buffer.from(kidHex, "hex");
+    const key = Buffer.from(keyHex, "hex");
+    if (kid.length === 16 && key.length === 16) {
+      out[kid.toString("base64url")] = key.toString("base64url");
+    }
+  }
+  return out;
 }
 
-/** Resolves every wanted embed slug to a playable DASH Channel. */
+/** Resolves every wanted entry to a playable Channel. */
 export async function findPlayerZeroChannels(): Promise<Channel[]> {
   const wanted = wantedEntries();
 
   const resolved = await Promise.all(
     wanted.map(async (entry): Promise<Channel | null> => {
-      // Entries may be slugs (`espn-premium`) or name fragments (`espn premium`).
-      const slug = entry.includes(" ") ? entry.replace(/\s+/g, "-") : entry;
-      const embed = await resolveEmbedChannel(slug).catch(() => null);
-      if (!embed?.canal?.path) return null;
+      const slug = vaultSlugFor(entry);
+      if (!slug) return null;
+      const channel = await resolveGeneradorChannel(slug).catch(() => null);
+      if (!channel) return null;
 
-      const canal = embed.canal;
-      const token = extractToken(canal.token) || extractToken(embed.token);
-      const path = canal.path.startsWith("/") ? canal.path : `/${canal.path}`;
-      // The CDN answers `Access-Control-Allow-Origin: *` and blocks
-      // datacenter IPs, so the browser fetches the manifest and segments
-      // directly — relaying through the app server would 403 upstream.
-      const finalUrl =
-        `${embed.baseUrl.replace(/\/+$/, "")}${path}` +
-        `?token=${encodeURIComponent(token)}&dvr_window_length=60`;
+      const clearKeys = clearKeysBase64Url(channel.clearKeys);
+      const firstKid = Object.keys(clearKeys)[0];
 
       return {
-        id: canal.id ?? slug,
-        name: canal.name || slug,
-        url: finalUrl,
+        id: slug.toLowerCase(),
+        name: displayName(slug),
+        url: channel.manifestUri,
+        // `dash` is the kind that routes to the Shaka player; Shaka sniffs
+        // the manifest itself, so HLS plays through the same component.
         kind: "dash",
-        clearKey: parseClearKey(canal.clearkey),
+        clearKey: firstKid ? { kid: firstKid, key: clearKeys[firstKid] } : null,
+        clearKeys: Object.keys(clearKeys).length ? clearKeys : null,
       };
     })
   );

@@ -90,10 +90,25 @@ export default function DevToolsGuard() {
       fullscreenGraceUntil = performance.now() + 1_500;
     };
     document.addEventListener("fullscreenchange", onFullscreenChange);
+    // Safari still fires the prefixed event.
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
+    // The size/debugger heuristic must hold continuously before blanking:
+    // fullscreen restore, window snapping and browser-chrome animations can
+    // keep inner/outer diverged for a couple of seconds after the grace
+    // window, and a single poll during that tail used to blank the tab.
+    let suspectSince = 0;
+    const SUSPICION_MS = 3_000;
+
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
     const check = () => {
-      if (document.fullscreenElement || performance.now() < fullscreenGraceUntil) return;
+      if (document.fullscreenElement || doc.webkitFullscreenElement || performance.now() < fullscreenGraceUntil) {
+        suspectSince = 0;
+        return;
+      }
       if (devtoolsLooksOpen()) {
+        if (!suspectSince) suspectSince = performance.now();
+        if (performance.now() - suspectSince < SUSPICION_MS) return;
         scrubDevToolsTraces();
         setBlocked(true);
         if (timer) clearInterval(timer);
@@ -107,6 +122,8 @@ export default function DevToolsGuard() {
         } catch {
           // overlay above still covers the page
         }
+      } else {
+        suspectSince = 0;
       }
     };
 
@@ -127,6 +144,7 @@ export default function DevToolsGuard() {
       window.removeEventListener("resize", check);
       window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
     };
   }, []);
 

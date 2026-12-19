@@ -30,6 +30,11 @@ const API_CACHE_RULES: { prefix: string; ttl: number }[] = [
   { prefix: "/api/combat/matches", ttl: 4 },
   { prefix: "/api/motor/matches", ttl: 4 },
   { prefix: "/api/hls?", ttl: 2 }, // live playlists — "?" excludes /hls/seg
+  // LPF playlist relay: hls.js repolls every ~2-4s per viewer and this route
+  // is NOT rewritten client-side by default — without edge caching it was the
+  // dominant origin traffic (~300 req/s at peak). The route already serves a
+  // shared playlist fresh for 4s, so a 3s edge window adds ~no extra latency.
+  { prefix: "/api/lpf/stream", ttl: 3 },
   { prefix: "/api/img", ttl: 60 }, // badge/image proxy
   { prefix: "/api/presence", ttl: 5 }, // online counters
   { prefix: "/api/viewers?", ttl: 5 }, // per-match viewer counts
