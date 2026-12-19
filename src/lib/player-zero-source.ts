@@ -13,18 +13,18 @@ import type { Channel } from "./types";
  */
 
 const DEFAULT_SLUGS = [
+  "espn-premium",
+  "tnt-sports",
+  "tyc-sports",
   "espn",
   "espn-2",
   "espn-3",
   "espn-4",
-  "espn-premium",
-  "tnt-sports",
   "dsport",
   "dsport-2",
   "fox-sports",
   "fox-sports-2",
   "fox-sports-3",
-  "tyc-sports",
 ];
 
 function wantedEntries(): string[] {

@@ -2,6 +2,7 @@ import type { LeagueConfig } from "./types";
 
 export const LEAGUE_LOGOS: Record<number, string> = {
   9901: "https://www.messicup.com/media/mc-2026-title.svg",
+  9902: "/supercopa-argentina-dark.png",
   57: "https://media.api-sports.io/football/leagues/57.png",
   128: "https://media.api-sports.io/football/leagues/128.png",
   129: "/primera-nacional.png",
@@ -76,6 +77,7 @@ export const SUPPORTED_LEAGUES: LeagueConfig[] = [
   { id: 129, name: "Primera Nacional", country: "Argentina", countryFlag: "🇦🇷", slug: "primera-nacional", season: 2026 },
   { id: 130, name: "Copa Argentina", country: "Argentina", countryFlag: "🇦🇷", slug: "copa-argentina", season: 2026 },
   { id: 1034, name: "Supercopa Argentina", country: "Argentina", countryFlag: "🇦🇷", slug: "supercopa-argentina", season: 2026 },
+  { id: 9902, name: "Trofeo de Campeones", country: "Argentina", countryFlag: "🇦🇷", slug: "trofeo-campeones", season: 2026 },
   // Brasil
   { id: 71, name: "Brasileirão Serie A", country: "Brasil", countryFlag: "🇧🇷", slug: "brasileirao", season: 2026 },
   { id: 73, name: "Copa do Brasil", country: "Brasil", countryFlag: "🇧🇷", slug: "copa-do-brasil", season: 2026 },
@@ -265,6 +267,9 @@ const PL_LEAGUE_MAP: Record<string, number> = {
   "copa argentina": 130,
   "supercopa argentina": 1034,
   "supercopa": 1034,
+  "trofeo de campeones": 9902,
+  "trofeo de campeones de la superliga": 9902,
+  "trofeo de campeones superliga": 9902,
   "liga de primera": 265,
   "campeonato nacional": 265,
   "liga de primera chile": 265,

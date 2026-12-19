@@ -369,9 +369,11 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
         ? ("0" as const)
         : league.id === 129
           ? ("5" as const)
-          : "preferredPlayer" in entry
-            ? entry.preferredPlayer
-            : undefined;
+          : league.id === 9902
+            ? ("0" as const)
+            : "preferredPlayer" in entry
+              ? entry.preferredPlayer
+              : undefined;
     const status = entry.fixtureStatus ?? inferStatus(entry.dateISO);
     // Postponed and cancelled entries are dropped outright. Finished
     // fixtures stay listed: the final whistle does not end the broadcast —

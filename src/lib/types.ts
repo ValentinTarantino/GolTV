@@ -57,7 +57,7 @@ export interface Match {
   channels: Channel[];
   broadcastChannels?: string[];
   _streamId?: string;
-  _preferredPlayer?: "0" | "5" | "6";
+  _preferredPlayer?: "0" | "3" | "5" | "6";
   _eventSlug?: string;
   _eventSources?: { id: string; name: string; embedIframe: string }[];
 }

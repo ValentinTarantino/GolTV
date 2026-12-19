@@ -66,6 +66,11 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
   const [hasError, setHasError] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [retryToken, setRetryToken] = useState(0);
+  // Live-edge manifest/segment fetches fail intermittently on this CDN; a
+  // manual reload always fixes it, so the player retries by itself a few
+  // times before giving up and showing the error screen.
+  const autoRetriesRef = useRef(0);
+  const autoRetryKeyRef = useRef("");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qualityTracks, setQualityTracks] = useState<DashVariantTrack[]>([]);
   const [autoQuality, setAutoQuality] = useState(true);
@@ -98,6 +103,30 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
 
     let cancelled = false;
     let instance: ShakaPlayer | null = null;
+    let fatalHandled = false;
+
+    // A new stream gets a fresh auto-retry budget; retries of the same
+    // stream keep counting so a dead channel still ends on the error UI.
+    const streamKey = `${url}|${clearKey?.kid ?? ""}`;
+    if (autoRetryKeyRef.current !== streamKey) {
+      autoRetryKeyRef.current = streamKey;
+      autoRetriesRef.current = 0;
+    }
+
+    const onFatal = () => {
+      if (fatalHandled || cancelled) return;
+      fatalHandled = true;
+      if (autoRetriesRef.current < 3) {
+        autoRetriesRef.current++;
+        const delay = 1200 * autoRetriesRef.current;
+        setTimeout(() => {
+          if (!cancelled) setRetryToken((n) => n + 1);
+        }, delay);
+        return;
+      }
+      setHasError(true);
+      setIsLoading(false);
+    };
 
     setIsLoading(true);
     setHasError(false);
@@ -127,16 +156,28 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
         const player = new shaka.Player();
         instance = player as unknown as ShakaPlayer;
         playerRef.current = player as unknown as { destroy: () => Promise<void>; unload: () => Promise<void> };
+        // Mirrors the streaming config of the channel's own player: live
+        // feeds need stall skipping and aggressive retries, otherwise the
+        // decoder stalls on partial live-edge segments and shows corrupt
+        // frames (purple/green blocks) until the next clean segment arrives.
+        const RETRY = { maxAttempts: 5, baseDelay: 500, backoffFactor: 2, fuzzFactor: 0.5, timeout: 30000 };
         instance.configure({
+          preferredAudio: [{ language: "es" }],
+          preferredText: [{ language: "es" }],
           streaming: {
-            bufferingGoal: 20,
-            // A live channel starts as soon as it has a couple of seconds
-            // buffered; waiting for four was most of the switch delay.
+            bufferingGoal: 25,
             rebufferingGoal: 2,
-            bufferBehind: 30,
+            bufferBehind: 20,
+            stallEnabled: true,
+            stallThreshold: 1,
+            stallSkip: 0.1,
+            retryParameters: RETRY,
           },
+          manifest: { retryParameters: RETRY },
+          drm: { retryParameters: RETRY },
           abr: {
             enabled: true,
+            switchInterval: 2,
           },
         });
 
@@ -156,9 +197,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
 
         instance.addEventListener("error", (event: { type: string }) => {
           console.warn("[canales] dash player error:", event.type);
-          if (cancelled) return;
-          setHasError(true);
-          setIsLoading(false);
+          onFatal();
         });
 
         // Shaka 5 only knows the media element once it is attached.
@@ -178,6 +217,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
         });
 
         setIsLoading(false);
+        autoRetriesRef.current = 0;
         video.play().catch(() => {
           // Autoplay with sound is blocked until the user interacts: retry
           // muted so the channel still starts instead of staying black.
@@ -187,10 +227,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
         });
       } catch (error) {
         console.error("[canales] dash player failed:", error);
-        if (!cancelled) {
-          setHasError(true);
-          setIsLoading(false);
-        }
+        onFatal();
       }
     })();
 
@@ -233,6 +270,11 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
     hide();
     return () => clearTimeout(timeout);
   }, [isPlaying, showControls]);
+
+  const manualRetry = useCallback(() => {
+    autoRetriesRef.current = 0;
+    setRetryToken((n) => n + 1);
+  }, []);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -308,7 +350,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
       <button
         onClick={(e) => {
           e.stopPropagation();
-          setRetryToken((n) => n + 1);
+          manualRetry();
         }}
         className="absolute top-2 right-2 sm:top-3 sm:right-3 z-20 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-black/50 text-white/90 transition-colors hover:bg-white/20"
         id="dash-reload"
@@ -338,7 +380,7 @@ export default function DashPlayer({ url, title, clearKey }: DashPlayerProps) {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setRetryToken((n) => n + 1);
+                manualRetry();
               }}
               className="mt-1.5 sm:mt-2 bg-accent-primary text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all"
               id="dash-retry-btn"

@@ -462,7 +462,7 @@ export default function LeaguesClient({ leagueLogos }: { leagueLogos: Record<str
                             : "bg-transparent text-black border-black shadow-[3px_3px_0px_0px_#000] hover:bg-black/20"
                         }`}
                       >
-                        <div className={`relative isolate h-8 w-8 flex-shrink-0 border-2 ${selectedId === league.id || league.id === 268 || league.id === 130 ? "border-white" : "border-black"} ${league.id === 9901 || league.id === 268 || league.id === 57 || league.id === 1034 || league.id === 130 ? "bg-black" : "bg-white"}`}>
+                        <div className={`relative isolate h-8 w-8 flex-shrink-0 border-2 ${selectedId === league.id || league.id === 268 || league.id === 130 ? "border-white" : "border-black"} ${league.id === 9901 || league.id === 9902 || league.id === 268 || league.id === 57 || league.id === 1034 || league.id === 130 ? "bg-black" : "bg-white"}`}>
                           {leagueLogos[String(league.id)] ? (
                             <div className="absolute inset-0.5">
                               <RetryImage src={leagueLogos[String(league.id)]} alt={league.name} fill className="object-contain" sizes="32px" unoptimized />
@@ -527,7 +527,7 @@ export default function LeaguesClient({ leagueLogos }: { leagueLogos: Record<str
                               : "bg-transparent text-black border-black shadow-[3px_3px_0px_0px_#000] hover:bg-black/20"
                           }`}
                         >
-                          <div className={`relative isolate h-8 w-8 flex-shrink-0 border-2 ${selectedId === league.id || league.id === 268 || league.id === 130 ? "border-white" : "border-black"} ${league.id === 9901 || league.id === 268 || league.id === 57 || league.id === 1034 || league.id === 130 ? "bg-black" : "bg-white"}`}>
+                          <div className={`relative isolate h-8 w-8 flex-shrink-0 border-2 ${selectedId === league.id || league.id === 268 || league.id === 130 ? "border-white" : "border-black"} ${league.id === 9901 || league.id === 9902 || league.id === 268 || league.id === 57 || league.id === 1034 || league.id === 130 ? "bg-black" : "bg-white"}`}>
                             {leagueLogos[String(league.id)] ? (
                               <div className="absolute inset-0.5">
                                 <RetryImage src={leagueLogos[String(league.id)]} alt={league.name} fill className="object-contain" sizes="32px" unoptimized />
@@ -550,7 +550,7 @@ export default function LeaguesClient({ leagueLogos }: { leagueLogos: Record<str
             <main className="flex-1 min-w-0">
             {selectedLeague && (
               <div className="bg-accent-primary border-4 border-black shadow-brutal p-4 sm:p-5 mb-4 sm:mb-6 flex items-center gap-3 sm:gap-4">
-                <div className={`relative isolate h-12 w-12 flex-shrink-0 border-2 shadow-brutal-sm ${selectedLeague.id === 268 || selectedLeague.id === 130 ? "border-white" : "border-black"} ${selectedLeague.id === 9901 || selectedLeague.id === 268 || selectedLeague.id === 57 || selectedLeague.id === 1034 || selectedLeague.id === 130 ? "bg-black" : "bg-white"}`}>
+                <div className={`relative isolate h-12 w-12 flex-shrink-0 border-2 shadow-brutal-sm ${selectedLeague.id === 268 || selectedLeague.id === 130 ? "border-white" : "border-black"} ${selectedLeague.id === 9901 || selectedLeague.id === 9902 || selectedLeague.id === 268 || selectedLeague.id === 57 || selectedLeague.id === 1034 || selectedLeague.id === 130 ? "bg-black" : "bg-white"}`}>
                   {leagueLogos[String(selectedLeague.id)] ? (
                     <div className="absolute inset-0.5">
                       <RetryImage src={leagueLogos[String(selectedLeague.id)]} alt={selectedLeague.name} fill className="object-contain" sizes="48px" unoptimized priority />
