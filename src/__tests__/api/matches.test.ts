@@ -11,6 +11,7 @@ jest.mock("@/lib/event-source", () => ({
 
 jest.mock("@/lib/player-five-source", () => ({
   fetchPlayerFiveAgenda: jest.fn().mockResolvedValue([]),
+  fetchPlayerFiveSpecials: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock("@/lib/lpf-matches", () => ({

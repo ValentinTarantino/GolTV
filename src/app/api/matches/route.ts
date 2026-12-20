@@ -3,7 +3,7 @@ import { cleanAgendaText, cleanAgendaTeamName } from "@/lib/agenda-text";
 import { NextRequest } from "next/server";
 import { fetchAgenda } from "@/lib/agenda-source";
 import { fetchEventAgenda } from "@/lib/event-source";
-import { fetchPlayerFiveAgenda, findPlayerFiveStreams } from "@/lib/player-five-source";
+import { fetchPlayerFiveAgenda, fetchPlayerFiveSpecials, findPlayerFiveStreams } from "@/lib/player-five-source";
 import { findGridStreams } from "@/lib/grid-source";
 import { findLpfStreams } from "@/lib/lpf-source";
 import { findPlayerSixStreams } from "@/lib/player-six-source";
@@ -318,10 +318,11 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
   // caches, so a timed-out fetch still warms them for the next poll.
   const sportplusScoresPromise = listSportplusScores().catch(() => [] as SportplusScoreEvent[]);
   const leagueOrderPromise = loadLeagueOrder().catch(() => [] as number[]);
-  const [flAgenda, eventAgenda, playerFiveAgenda] = await Promise.all([
+  const [flAgenda, eventAgenda, playerFiveAgenda, playerFiveSpecials] = await Promise.all([
     withAgendaTimeout(fetchAgenda()),
     withAgendaTimeout(fetchEventAgenda()),
     withAgendaTimeout(fetchPlayerFiveAgenda()),
+    withAgendaTimeout(fetchPlayerFiveSpecials()),
   ]);
 
   const date = requestedDate || getArgentinaToday();
@@ -331,6 +332,9 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
     ...flAgenda.map((entry) => ({ ...entry, dateInferred: false, fixtureStatus: undefined, hasStreams: entry.embeds.length > 0 })),
     ...eventAgenda.map((entry) => ({ ...entry, embeds: undefined, dateInferred: false, fixtureStatus: undefined, hasStreams: entry.sources.length > 0 })),
     ...playerFiveAgenda.map((entry) => ({ ...entry, embeds: undefined, dateInferred: false, fixtureStatus: undefined, preferredPlayer: "5" as const })),
+    // Exhibition cards (e.g. the Tevez farewell) keep the player they
+    // declare — Reproductor 0 carries the ESPN broadcast.
+    ...playerFiveSpecials.map((entry) => ({ ...entry, embeds: undefined, dateInferred: false, fixtureStatus: undefined })),
   ];
   const seenMatches = new Map<string, SeenFixture[]>();
   const kickoffFixtures = new Map<string, KickoffFixture[]>();
@@ -352,9 +356,12 @@ async function computeMatches(requestedDate: string | undefined): Promise<Matche
     };
     if (!isMenFootballMatch(entry.league, entry.homeTeam, entry.awayTeam)) continue;
     if (!(toArgentinaDate(entry.dateISO) === date || isNearNow(entry.dateISO))) continue;
-    let league = "preferredPlayer" in entry
-      ? SUPPORTED_LEAGUES.find(league => league.id === 129)
-      : classifyAgendaLeague(entry.league, entry.homeTeam, entry.awayTeam);
+    // Player-five entries are Primera Nacional by contract; exhibition
+    // specials carry their own league label and classify normally.
+    let league =
+      "preferredPlayer" in entry && /primera nacional/i.test(entry.league)
+        ? SUPPORTED_LEAGUES.find(league => league.id === 129)
+        : classifyAgendaLeague(entry.league, entry.homeTeam, entry.awayTeam);
     // Sources sometimes label Paraguayan fixtures as Primera Nacional — they
     // belong to the Paraguayan league (255), never the Argentine second tier.
     if (league?.id === 129 && hasParaguayanClub(entry.homeTeam, entry.awayTeam)) {

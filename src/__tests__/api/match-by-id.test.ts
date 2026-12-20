@@ -19,6 +19,7 @@ jest.mock("@/lib/grid-source", () => ({
 jest.mock("@/lib/player-five-source", () => ({
   findPlayerFiveStreams: jest.fn().mockResolvedValue([]),
   fetchPlayerFiveAgenda: jest.fn().mockResolvedValue([]),
+  fetchPlayerFiveSpecials: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock("@/lib/lpf-source", () => ({

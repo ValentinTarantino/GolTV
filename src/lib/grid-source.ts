@@ -17,7 +17,9 @@ const UA =
 
 const BOARD_CACHE_TTL = 45_000;
 const LIVE_PROBE_TTL = 20_000;
-const MAX_CHANNELS = 6;
+// The board lists every signal a fixture has; viewers asked for the full
+// set, so the cap only guards against a pathological board, not normal use.
+const MAX_CHANNELS = 30;
 const PROBE_TIMEOUT_MS = 8_000;
 
 /**
@@ -187,7 +189,9 @@ export async function findGridStreams(homeTeam: string, awayTeam: string): Promi
       (a, b) => (a.priority ?? 0) - (b.priority ?? 0)
     );
     for (const broadcast of broadcasts) {
-      if (broadcast.availability === "off" || !broadcast.signalId) continue;
+      // External-provider broadcasts (streamfree/sportsbite/thedaddy) carry
+      // their id in `externalId` and may not repeat it in `signalId`.
+      if (broadcast.availability === "off" || (!broadcast.signalId && !broadcast.externalId)) continue;
       const path = broadcastPath(broadcast);
       if (!path) continue;
       const url = playlistUrl(path);
@@ -198,7 +202,7 @@ export async function findGridStreams(homeTeam: string, awayTeam: string): Promi
   }
   if (!urls.length) return [];
 
-  const live = await Promise.all(urls.slice(0, MAX_CHANNELS * 2).map(probeLive));
+  const live = await Promise.all(urls.map(probeLive));
   const channels: Channel[] = [];
   for (let i = 0; i < urls.length && channels.length < MAX_CHANNELS; i++) {
     if (!live[i]) continue;

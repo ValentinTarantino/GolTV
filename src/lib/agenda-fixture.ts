@@ -1,6 +1,6 @@
 import { fetchAgenda } from "./agenda-source";
 import { fetchEventAgenda } from "./event-source";
-import { fetchPlayerFiveAgenda } from "./player-five-source";
+import { fetchPlayerFiveAgenda, fetchPlayerFiveSpecials } from "./player-five-source";
 import { cleanAgendaTeamName, cleanAgendaText } from "./agenda-text";
 import { matchPlLeague, isItalianSerieATeam, SUPPORTED_LEAGUES } from "./constants";
 import { findFinishedMatchContext } from "./finished-matches";
@@ -88,10 +88,11 @@ export async function findAgendaFixtureById(id: number): Promise<AgendaFixtureCo
       return [];
     }
   };
-  const [flAgenda, eventAgenda, playerFiveAgenda] = await Promise.all([
+  const [flAgenda, eventAgenda, playerFiveAgenda, playerFiveSpecials] = await Promise.all([
     agendaOrEmpty(fetchAgenda),
     agendaOrEmpty(fetchEventAgenda),
     agendaOrEmpty(fetchPlayerFiveAgenda),
+    agendaOrEmpty(fetchPlayerFiveSpecials),
   ]);
 
   const classified: AgendaEntry[] = [
@@ -108,13 +109,19 @@ export async function findAgendaFixtureById(id: number): Promise<AgendaFixtureCo
     return { homeTeam, awayTeam, leagueName: classifiedLeague.name, dateISO: raw.dateISO };
   }
 
-  for (const raw of playerFiveAgenda) {
+  for (const raw of [...playerFiveAgenda, ...playerFiveSpecials]) {
     if (hashSlug(raw.slug) !== id) continue;
-    const league = SUPPORTED_LEAGUES.find((l) => l.id === 129);
+    const homeTeam = cleanAgendaTeamName(raw.homeTeam, raw.league);
+    const awayTeam = cleanAgendaTeamName(raw.awayTeam, raw.league);
+    // Player-five fixtures are Primera Nacional; exhibition specials carry
+    // their own league label and classify like any other agenda entry.
+    const league = /primera nacional/i.test(raw.league)
+      ? SUPPORTED_LEAGUES.find((l) => l.id === 129)
+      : classifyAgendaLeague(cleanAgendaText(raw.league), homeTeam, awayTeam);
     if (!league) continue;
     return {
-      homeTeam: cleanAgendaTeamName(raw.homeTeam, raw.league),
-      awayTeam: cleanAgendaTeamName(raw.awayTeam, raw.league),
+      homeTeam,
+      awayTeam,
       leagueName: league.name,
       dateISO: raw.dateISO,
     };
