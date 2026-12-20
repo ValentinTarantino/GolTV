@@ -17,7 +17,7 @@ import type { Channel } from "./types";
 /** App-side slug → vault channel id (the `v/<ID>.bin` filename). */
 const SLUG_MAP: Record<string, string> = {
   "espn-premium": "ESPN-PREMIUM",
-  "tnt-sports": "TNT",
+  "tnt-sports": "TNT-SPORTS",
   "tyc-sports": "TYC-SPORTS",
   espn: "ESPN",
   "espn-2": "ESPN-2",
@@ -72,8 +72,15 @@ function vaultSlugFor(entry: string): string | null {
   return VAULT_SLUG_LOOKUP.get(entry) ?? null;
 }
 
+/** Vault slugs whose selector label differs from the auto-generated name. */
+const NAME_OVERRIDES: Record<string, string> = {
+  "TNT-SPORTS": "TNT SPORTS PREMIUM",
+};
+
 /** `ESPN-PREMIUM` → `ESPN Premium` for the channel selector. */
 function displayName(slug: string): string {
+  const override = NAME_OVERRIDES[slug];
+  if (override) return override;
   return slug
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[-_]+/g, " ")
