@@ -265,6 +265,14 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     // Channels still pointing at the retired Automatizador-de-Tokens vault
     // embed dead stream tokens — keep them out of the lineup.
     if (iframeUrl && !iframeUrl.includes("Automatizador-de-Tokens")) {
+      // Try to unwrap the embed chain into a direct HLS playlist so the
+      // channel plays through our own player; keep the frame as fallback.
+      const hls = await resolveEmbedHls(iframeUrl).catch(() => null);
+      if (hls) {
+        const direct: GeneradorChannel = { manifestUri: hls, clearKeys: {} };
+        cache.set(key, { at: Date.now(), value: direct });
+        return direct;
+      }
       const embedded: GeneradorChannel = { manifestUri: "", clearKeys: {}, iframeUrl };
       cache.set(key, { at: Date.now(), value: embedded });
       return embedded;
@@ -278,6 +286,103 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
 function firstIframeSrc(html: string): string | null {
   const match = /<iframe[^>]+src="(https?:\/\/[^"]+)"/.exec(html);
   return match ? match[1].replace(/&amp;/g, "&") : null;
+}
+
+const HTML_M3U8_RE = /https?:\/\/[^\s"'<>\\)]+?\.m3u8(?:\?[^\s"'<>\\)]*)?/gi;
+const IFRAME_SRC_RE = /<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi;
+const CHAT_FRAME_RE = /chat\.php/i;
+
+async function fetchEmbedText(url: string, referer?: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml",
+        ...(referer ? { Referer: referer } : {}),
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const type = res.headers.get("content-type") ?? "";
+    if (type && !type.includes("html")) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Some vault payloads are iframe wrappers to external embed players
+ * (e.g. ESPN PREMIUM → embed.ksdjugfssddeports.com/embed2/*.php). Those
+ * pages iframe a sibling `stream.php` document that inlines the signed
+ * `.m3u8` URL — follow the hops server-side and return the playlist so the
+ * channel can play through our own player instead of a framed embed.
+ * Returns null when the chain does not yield a playlist.
+ */
+export async function resolveEmbedHls(iframeUrl: string): Promise<string | null> {
+  let start: URL;
+  try {
+    start = new URL(iframeUrl);
+  } catch {
+    return null;
+  }
+  if (start.protocol !== "https:") return null;
+
+  const firstHtml = await fetchEmbedText(start.href, "https://canalesenvivodeargentina.blogspot.com/");
+  if (!firstHtml) return null;
+
+  // Hop 1: collect framed player pages (skip chat widgets).
+  const hop1: URL[] = [];
+  for (const match of firstHtml.matchAll(IFRAME_SRC_RE)) {
+    const src = match[1].replace(/&amp;/g, "&");
+    if (CHAT_FRAME_RE.test(src)) continue;
+    try {
+      const child = new URL(src, start);
+      if (child.protocol === "https:") hop1.push(child);
+    } catch {
+      /* ignore malformed frame src */
+    }
+  }
+
+  // Hop 2: the player page inlines its signed playlist (or frames one more).
+  for (const page of hop1.slice(0, 3)) {
+    const html = await fetchEmbedText(page.href, `${start.origin}/`);
+    if (!html) continue;
+    for (const match of html.matchAll(HTML_M3U8_RE)) {
+      const candidate = match[0].replace(/&amp;/g, "&");
+      try {
+        const url = new URL(candidate);
+        if (url.protocol === "https:") return url.href;
+      } catch {
+        /* ignore malformed playlist URL */
+      }
+    }
+    for (const match of html.matchAll(IFRAME_SRC_RE)) {
+      const src = match[1].replace(/&amp;/g, "&");
+      if (CHAT_FRAME_RE.test(src)) continue;
+      try {
+        const child = new URL(src, page);
+        if (child.protocol !== "https:") continue;
+        const nested = await fetchEmbedText(child.href, page.href);
+        if (!nested) continue;
+        for (const m3 of nested.matchAll(HTML_M3U8_RE)) {
+          const candidate = m3[0].replace(/&amp;/g, "&");
+          try {
+            const url = new URL(candidate);
+            if (url.protocol === "https:") return url.href;
+          } catch {
+            /* ignore malformed playlist URL */
+          }
+        }
+      } catch {
+        /* ignore malformed frame src */
+      }
+    }
+  }
+  return null;
 }
 
 /** Pulls `manifestUri` and the `clearKeys` table out of the player HTML. */
