@@ -1,4 +1,5 @@
 import { resolveGeneradorChannel } from "./generador-vault";
+import { isAllowedStreamUrl, toHlsProxyUrl } from "./hls-proxy";
 import type { Channel } from "./types";
 
 /**
@@ -16,7 +17,7 @@ import type { Channel } from "./types";
 /** App-side slug → vault channel id (the `v/<ID>.bin` filename). */
 const SLUG_MAP: Record<string, string> = {
   "espn-premium": "ESPN-PREMIUM",
-  "tnt-sports": "TNT-SPORTS",
+  "tnt-sports": "TNT",
   "tyc-sports": "TYC-SPORTS",
   espn: "ESPN",
   "espn-2": "ESPN-2",
@@ -109,13 +110,38 @@ export async function findPlayerZeroChannels(): Promise<Channel[]> {
       const channel = await resolveGeneradorChannel(slug).catch(() => null);
       if (!channel) return null;
 
+      // Vault payloads that are iframe wrappers play framed: their embed
+      // chain only resolves inside a real browser.
+      if (channel.iframeUrl) {
+        return {
+          id: slug.toLowerCase(),
+          name: displayName(slug),
+          url: channel.iframeUrl,
+          kind: "iframe",
+          clearKey: null,
+          clearKeys: null,
+        };
+      }
+      if (!channel.manifestUri) return null;
+
       const clearKeys = clearKeysBase64Url(channel.clearKeys);
       const firstKid = Object.keys(clearKeys)[0];
+
+      // Manifests on relay-allowlisted hosts must play through the site
+      // relay; CORS-open ones (megacable) stay direct.
+      let streamUrl = channel.manifestUri;
+      try {
+        if (isAllowedStreamUrl(new URL(streamUrl))) {
+          streamUrl = toHlsProxyUrl(streamUrl);
+        }
+      } catch {
+        // unparseable URL — leave as-is, the player will surface the error
+      }
 
       return {
         id: slug.toLowerCase(),
         name: displayName(slug),
-        url: channel.manifestUri,
+        url: streamUrl,
         // `dash` is the kind that routes to the Shaka player; Shaka sniffs
         // the manifest itself, so HLS plays through the same component.
         kind: "dash",

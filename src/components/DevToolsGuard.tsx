@@ -64,6 +64,9 @@ export default function DevToolsGuard() {
     // the on-screen keyboard and collapsing browser chrome shrink the
     // viewport enough to trip the size heuristic and blank the tab.
     if (window.matchMedia("(pointer: coarse)").matches) return;
+    // Dev builds skip the guard entirely — it false-positives on embedded
+    // browsers and devtools-on-dev is a feature, not a leak.
+    if (process.env.NODE_ENV !== "production") return;
 
     // Swallow the usual DevTools shortcuts for regular visitors. Admins keep
     // them — the flag flips once /api/admin/session resolves.

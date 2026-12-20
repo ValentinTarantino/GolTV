@@ -85,10 +85,24 @@ const SIGNAL_PATHS: Record<string, string> = {
   "iptv-5": "iptv-5",
 };
 
+/**
+ * External-provider events (streamfree/sportsbite/thedaddy) are relayed on
+ * the file host under `shurstv-cloud-live/<externalId>` instead of a static
+ * signal path — the board exposes them through `externalId`.
+ */
+const EXTERNAL_ID_RE = /^(streamfree|sportsbite|thedaddy)-[a-f0-9]{32}$/;
+
+function broadcastPath(broadcast: BoardBroadcast): string | null {
+  const externalId = broadcast.externalId ?? "";
+  if (EXTERNAL_ID_RE.test(externalId)) return `shurstv-cloud-live/${externalId}`;
+  return broadcast.signalId ? SIGNAL_PATHS[broadcast.signalId] ?? null : null;
+}
+
 type BoardBroadcast = {
   signalId?: string;
   availability?: string;
   priority?: number;
+  externalId?: string;
 };
 
 type BoardEvent = {
@@ -174,7 +188,7 @@ export async function findGridStreams(homeTeam: string, awayTeam: string): Promi
     );
     for (const broadcast of broadcasts) {
       if (broadcast.availability === "off" || !broadcast.signalId) continue;
-      const path = SIGNAL_PATHS[broadcast.signalId];
+      const path = broadcastPath(broadcast);
       if (!path) continue;
       const url = playlistUrl(path);
       if (seen.has(url)) continue;

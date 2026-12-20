@@ -180,10 +180,17 @@ interface VaultLock {
 }
 
 export interface GeneradorChannel {
-  /** HLS manifest URL of the live channel. */
+  /** HLS manifest URL of the live channel (empty when `iframeUrl` is set). */
   manifestUri: string;
   /** KID (hex) → key (hex) ClearKey table from the player document. */
   clearKeys: Record<string, string>;
+  /**
+   * External embed-player URL when the vault payload is an iframe wrapper
+   * instead of the inline Shaka document. These players resolve their own
+   * streams inside the frame — the only way to play them, since their CDNs
+   * reject datacenter fetches and cross-site browser requests alike.
+   */
+  iframeUrl?: string;
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -245,12 +252,32 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     const html = td.decode(raw);
 
     const parsed = parsePlayerHtml(html);
-    if (!parsed) return null;
-    cache.set(key, { at: Date.now(), value: parsed });
-    return parsed;
+    if (parsed) {
+      cache.set(key, { at: Date.now(), value: parsed });
+      return parsed;
+    }
+    // Newer payloads ship an "AdBlock" wrapper whose only content is an
+    // iframe to an external embed player instead of the inline Shaka doc.
+    // Hand the frame URL to the caller — the embed chain only works inside
+    // a real browser (residential IP, same-site fetches), so it must play
+    // framed, not resolved server-side.
+    const iframeUrl = firstIframeSrc(html);
+    // Channels still pointing at the retired Automatizador-de-Tokens vault
+    // embed dead stream tokens — keep them out of the lineup.
+    if (iframeUrl && !iframeUrl.includes("Automatizador-de-Tokens")) {
+      const embedded: GeneradorChannel = { manifestUri: "", clearKeys: {}, iframeUrl };
+      cache.set(key, { at: Date.now(), value: embedded });
+      return embedded;
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+function firstIframeSrc(html: string): string | null {
+  const match = /<iframe[^>]+src="(https?:\/\/[^"]+)"/.exec(html);
+  return match ? match[1].replace(/&amp;/g, "&") : null;
 }
 
 /** Pulls `manifestUri` and the `clearKeys` table out of the player HTML. */
