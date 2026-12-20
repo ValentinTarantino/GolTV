@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Maximize, Pause, Play, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import FootballLoader from "@/components/ui/FootballLoader";
+import WarpGuide from "@/components/ui/WarpGuide";
 
 interface DashPlayerProps {
   url: string;
@@ -170,6 +171,18 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
             bufferingGoal: 25,
             rebufferingGoal: 2,
             bufferBehind: 20,
+            // Live-edge target: the megacable feeds run ~6s segments, so a
+            // 12s target latency lands ~2 segments behind reality instead of
+            // Shaka's default ~3. Playback rate adjusts gently to hold it and
+            // panic mode jumps back if drift exceeds 20s.
+            liveSync: {
+              enabled: true,
+              targetLatency: 12,
+              targetLatencyTolerance: 2,
+              maxPlaybackRate: 1.25,
+              panicMode: true,
+              panicThreshold: 20,
+            },
             stallEnabled: true,
             stallThreshold: 1,
             stallSkip: 0.1,
@@ -375,21 +388,21 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
         <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-10">
           <div className="flex flex-col items-center gap-2 sm:gap-3 text-center px-4 sm:px-6">
             <AlertCircle size={32} strokeWidth={3} className="text-accent-red" />
-            <span className="text-xs sm:text-sm font-medium text-text-primary">{t.player.errorLoading}</span>
-            <span className="max-w-xs text-xs font-medium leading-relaxed text-gray-300 sm:max-w-sm sm:text-sm">
-              {t.player.tryAnotherChannel}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                manualRetry();
-              }}
-              className="mt-1.5 sm:mt-2 bg-accent-primary text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all"
-              id="dash-retry-btn"
-            >
-              {t.player.retry}
-            </button>
+            <span className="text-xs sm:text-sm font-medium text-text-primary">{t.player.warpError}</span>
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  manualRetry();
+                }}
+                className="bg-accent-primary text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all"
+                id="dash-retry-btn"
+              >
+                {t.player.retry}
+              </button>
+              <WarpGuide className="bg-white text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all" />
+            </div>
           </div>
         </div>
       )}

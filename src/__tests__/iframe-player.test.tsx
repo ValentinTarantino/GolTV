@@ -6,6 +6,7 @@ import type { Channel } from "@/lib/types";
 jest.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: "es", t: { player: {
     adBlockerTip: "Tip", loadingStream: "Loading", externalLoadTimeout: "Choose another signal", retry: "Retry", errorLoading: "Unavailable",
+    warpError: "Choose another signal", warpGuide: "Guide", warpGuideTitle: "Guide", warpStep1: "S1", warpStep2: "S2", warpExtra: "E", warpDownload: "DL",
   } } }),
 }));
 jest.mock("@/components/ui/FootballLoader", () => ({ __esModule: true, default: () => null }));

@@ -547,7 +547,7 @@ export const dictionaries = {
       lastUpdated: "ÚLTIMA ACTUALIZACIÓN",
       refresh: "ACTUALIZAR",
       loading: "Cargando partidos...",
-      networkNotice: "¿Pantalla negra o rota? te recomendamos instalar 1.1.1.1 para arreglarlo o tambien podes usar VPN",
+      networkNotice: "¿Pantalla negra o rota? te recomendamos instalar 1.1.1.1 para arreglarlo",
       downloadOne: "DESCARGAR 1.1.1.1",
       protonVpn: "PROTON VPN",
       urbanVpn: "URBAN VPN",
@@ -625,6 +625,16 @@ export const dictionaries = {
       volume: "VOLUMEN",
       mute: "Silenciar",
       unmute: "Activar sonido",
+      warpError: "Si no te anda el reproductor, instalá 1.1.1.1. Si sigue sin funcionar, probá otras fuentes",
+      warpGuide: "GUÍA",
+      warpGuideTitle: "CÓMO USAR 1.1.1.1",
+      warpStep1:
+        'PASO 1: Una vez instalado, abrir la app y seleccionar "NAVEGACIÓN PRIVADA".',
+      warpStep2:
+        'PASO 2: Darle al botón de "CONECTAR" y recargar el sitio.',
+      warpExtra:
+        "EXTRA: Si aún no anda esa opción/reproductor, cambiá a otra fuente.",
+      warpDownload: "DESCARGAR 1.1.1.1",
     },
     chat: {
       title: "CHAT EN VIVO",
@@ -1069,7 +1079,7 @@ export const dictionaries = {
       lastUpdated: "LAST UPDATED",
       refresh: "REFRESH",
       loading: "Loading matches...",
-      networkNotice: "Black or broken screen? we recommend installing 1.1.1.1 to fix it, or you can also use a VPN",
+      networkNotice: "Black or broken screen? we recommend installing 1.1.1.1 to fix it",
       downloadOne: "DOWNLOAD 1.1.1.1",
       protonVpn: "PROTON VPN",
       urbanVpn: "URBAN VPN",
@@ -1147,6 +1157,16 @@ export const dictionaries = {
       volume: "VOLUME",
       mute: "Mute",
       unmute: "Unmute",
+      warpError: "Player not working? Install 1.1.1.1. If it still doesn't work, try other sources",
+      warpGuide: "GUIDE",
+      warpGuideTitle: "HOW TO USE 1.1.1.1",
+      warpStep1:
+        'STEP 1: Once installed, open the app and select "PRIVATE BROWSING".',
+      warpStep2:
+        'STEP 2: Press the "CONNECT" button and reload the site.',
+      warpExtra:
+        "EXTRA: If that option/player still doesn't work, switch to another source.",
+      warpDownload: "DOWNLOAD 1.1.1.1",
     },
     chat: {
       title: "LIVE CHAT",
@@ -1269,7 +1289,7 @@ export const dictionaries = {
       lastUpdated: "ÚLTIMA ATUALIZAÇÃO",
       refresh: "ATUALIZAR",
       loading: "Carregando partidas...",
-      networkNotice: "Tela preta ou travada? recomendamos instalar o 1.1.1.1 para resolver, ou você também pode usar uma VPN",
+      networkNotice: "Tela preta ou travada? recomendamos instalar o 1.1.1.1 para resolver",
       downloadOne: "BAIXAR 1.1.1.1",
       protonVpn: "PROTON VPN",
       urbanVpn: "URBAN VPN",
@@ -1347,6 +1367,16 @@ export const dictionaries = {
       volume: "VOLUME",
       mute: "Silenciar",
       unmute: "Ativar som",
+      warpError: "O player não funciona? Instale o 1.1.1.1. Se ainda não funcionar, tente outras fontes",
+      warpGuide: "GUIA",
+      warpGuideTitle: "COMO USAR O 1.1.1.1",
+      warpStep1:
+        'PASSO 1: Uma vez instalado, abra o app e selecione "NAVEGAÇÃO PRIVADA".',
+      warpStep2:
+        'PASSO 2: Toque no botão "CONECTAR" e recarregue o site.',
+      warpExtra:
+        "EXTRA: Se essa opção/player ainda não funcionar, troque para outra fonte.",
+      warpDownload: "BAIXAR 1.1.1.1",
     },
     chat: {
       title: "CHAT AO VIVO",

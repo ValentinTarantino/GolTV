@@ -6,6 +6,7 @@ import Hls from "hls.js";
 import { Play, Pause, Maximize, Volume1, Volume2, VolumeX, AlertCircle, RefreshCw, Settings, Check } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import FootballLoader from "@/components/ui/FootballLoader";
+import WarpGuide from "@/components/ui/WarpGuide";
 import IframePlayer from "./IframePlayer";
 import DashPlayer from "./DashPlayer";
 import type { IframeChannelBridgeProps } from "./useIframeChannelBridge";
@@ -155,6 +156,12 @@ function HlsPlayer({
         lowLatencyMode: !preferFastStart,
         // Start optimistic so the ABR picks a high rendition on the first manifest
         abrEwmaDefaultEstimate: preferFastStart ? 900_000 : 5_000_000,
+        // Sit closer to the live edge than the hls.js defaults (3 segments ≈
+        // ~18s of glass-to-glass delay): 2 segments ≈ ~12s, and let the player
+        // run up to 1.5x briefly when it drifts behind the edge.
+        liveSyncDurationCount: 2,
+        liveMaxLatencyDurationCount: 6,
+        maxLiveSyncPlaybackRate: 1.5,
         maxBufferLength: 45,
         maxMaxBufferLength: 120,
         // Some live edges answer playlist reloads in 10-20s under load; the
@@ -549,19 +556,21 @@ function HlsPlayer({
         <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-10">
           <div className="flex flex-col items-center gap-2 sm:gap-3 text-center px-4 sm:px-6">
             <AlertCircle size={32} strokeWidth={3} className="text-accent-red" />
-            <span className="text-xs sm:text-sm font-medium text-text-primary">{t.player.errorLoading}</span>
-            <span className="max-w-xs text-xs font-medium leading-relaxed text-gray-300 sm:max-w-sm sm:text-sm">{t.player.tryAnotherChannel}</span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setRetryToken((n) => n + 1);
-              }}
-              className="mt-1.5 sm:mt-2 bg-accent-primary text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all"
-              id="player-retry-btn"
-            >
-              {t.player.retry}
-            </button>
+            <span className="text-xs sm:text-sm font-medium text-text-primary">{t.player.warpError}</span>
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRetryToken((n) => n + 1);
+                }}
+                className="bg-accent-primary text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all"
+                id="player-retry-btn"
+              >
+                {t.player.retry}
+              </button>
+              <WarpGuide className="bg-white text-black font-black uppercase text-[10px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border-2 border-black shadow-btn hover:-translate-y-0.5 transition-all" />
+            </div>
           </div>
         </div>
       )}

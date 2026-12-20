@@ -1,3 +1,6 @@
+/* Scratch repro kept for debugging player state — `any` is intentional here. */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
 describe("repro0 prod debug", () => {
   it("captures player state and console", () => {
     const logs: string[] = [];

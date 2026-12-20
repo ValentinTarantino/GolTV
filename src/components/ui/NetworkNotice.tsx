@@ -1,6 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/contexts/LanguageContext";
+import WarpGuide from "./WarpGuide";
 
 /**
  * Network/IP warning. Back to the card layout: full sentence with the two key
@@ -13,7 +14,7 @@ export default function NetworkNotice() {
   const { t } = useLanguage();
 
   const linkClass =
-    "inline-flex shrink-0 items-center justify-center border-2 border-black px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white transition-all duration-150 hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 sm:text-[11px]";
+    "inline-flex shrink-0 items-center justify-center border-2 border-black px-4 py-2 text-xs font-black uppercase tracking-wider text-white transition-all duration-150 hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-5 sm:py-2.5 sm:text-sm";
 
   return (
     <aside
@@ -32,22 +33,9 @@ export default function NetworkNotice() {
         >
           {t.home.downloadOne}
         </a>
-        <a
-          href="https://protonvpn.com/es-419"
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`${linkClass} bg-violet-600 hover:bg-violet-500`}
-        >
-          {t.home.protonVpn}
-        </a>
-        <a
-          href="https://www.urban-vpn.com/es/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`${linkClass} bg-teal-700 hover:bg-teal-600`}
-        >
-          {t.home.urbanVpn}
-        </a>
+        <WarpGuide
+          className={`${linkClass} bg-neutral-700 hover:bg-neutral-600`}
+        />
       </div>
     </aside>
   );

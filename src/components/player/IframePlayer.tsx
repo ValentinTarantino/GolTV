@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, X, Info } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import FootballLoader from "@/components/ui/FootballLoader";
+import WarpGuide from "@/components/ui/WarpGuide";
 import { useIframeChannelBridge, type IframeChannelBridgeProps } from "./useIframeChannelBridge";
 
 interface IframePlayerProps extends IframeChannelBridgeProps {
@@ -93,21 +94,25 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
           <div className="flex flex-col items-center gap-3 text-center px-6">
             <AlertCircle size={40} className="text-accent-red" />
             <span className="text-sm font-medium text-text-primary">
-              {t.player.errorLoading}
+              {t.player.warpError}
             </span>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <WarpGuide className="border-2 border-white bg-white px-3 py-1 text-xs font-black uppercase text-black" />
+            </div>
           </div>
         </div>
       )}
 
       {!isPrimaryFeed && (timedOut || hasError) && (
         <div role="status" className="mb-2 flex flex-wrap items-center gap-3 border-2 border-white bg-black p-3 text-sm text-white">
-          <span>{t.player.externalLoadTimeout}</span>
+          <span>{t.player.warpError}</span>
           <button type="button" className="border-2 border-white px-3 py-1" onClick={() => {
             setHasError(false);
             setTimedOut(false);
             setIsLoading(true);
             setAttempt((value) => value + 1);
           }}>{t.player.retry}</button>
+          <WarpGuide className="border-2 border-white px-3 py-1 text-xs font-black uppercase" />
         </div>
       )}
       {!isPrimaryFeed && (
@@ -123,11 +128,25 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
 
         {!isPrimaryFeed && hasError && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/80 z-20">
-            <div className="flex flex-col items-center gap-3 text-center px-6">
+            <div className="pointer-events-auto flex flex-col items-center gap-3 text-center px-6">
               <AlertCircle size={40} className="text-accent-red" />
               <span className="text-sm font-medium text-text-primary">
-                {t.player.errorLoading}
+                {t.player.warpError}
               </span>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHasError(false);
+                    setIsLoading(true);
+                    setAttempt((value) => value + 1);
+                  }}
+                  className="bg-accent-primary px-3 py-1.5 text-xs font-black uppercase text-black border-2 border-black"
+                >
+                  {t.player.retry}
+                </button>
+                <WarpGuide className="bg-white px-3 py-1.5 text-xs font-black uppercase text-black border-2 border-black" />
+              </div>
             </div>
           </div>
         )}

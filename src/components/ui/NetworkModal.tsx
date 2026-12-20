@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { WifiOff, X } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import WarpGuide from "./WarpGuide";
 
 /**
  * Popup on the watch page: if the stream shows a black screen or won't load,
@@ -54,15 +55,18 @@ export default function NetworkModal() {
           {t.watch.netModalSafe}
         </p>
 
-        <a
-          href="https://one.one.one.one/"
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => setOpen(false)}
-          className="inline-flex w-full items-center justify-center border-[3px] border-black bg-accent-primary px-4 py-2.5 text-xs font-black uppercase text-black shadow-brutal transition-all hover:-translate-y-0.5 hover:shadow-brutal-hover"
-        >
-          {t.watch.netModalCta}
-        </a>
+        <div className="flex flex-col gap-2">
+          <a
+            href="https://one.one.one.one/"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
+            className="inline-flex w-full items-center justify-center border-[3px] border-black bg-accent-primary px-4 py-2.5 text-xs font-black uppercase text-black shadow-brutal transition-all hover:-translate-y-0.5 hover:shadow-brutal-hover"
+          >
+            {t.watch.netModalCta}
+          </a>
+          <WarpGuide className="inline-flex w-full items-center justify-center border-[3px] border-black bg-white px-4 py-2.5 text-xs font-black uppercase text-black shadow-brutal transition-all hover:-translate-y-0.5 hover:shadow-brutal-hover" />
+        </div>
       </div>
     </div>
   );
