@@ -131,6 +131,16 @@ function HlsPlayer({
     };
   }, [showQualityMenu]);
 
+  // Background recovery: while the error screen is up, keep probing every
+  // 20s — transient upstream drops heal on their own and the error used to
+  // stick forever until a manual tap. A successful reload clears hasError
+  // and this interval tears itself down.
+  useEffect(() => {
+    if (!hasError) return;
+    const id = setInterval(() => setRetryToken((n) => n + 1), 20_000);
+    return () => clearInterval(id);
+  }, [hasError]);
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -157,11 +167,12 @@ function HlsPlayer({
         // Start optimistic so the ABR picks a high rendition on the first manifest
         abrEwmaDefaultEstimate: preferFastStart ? 900_000 : 5_000_000,
         // Sit closer to the live edge than the hls.js defaults (3 segments ≈
-        // ~18s of glass-to-glass delay): 2 segments ≈ ~12s, and let the player
-        // run up to 1.5x briefly when it drifts behind the edge.
+        // ~18s of glass-to-glass delay): 2 segments ≈ ~12s. Playback rate
+        // stays at 1x — some feeds sit further behind the edge than the
+        // target and the catch-up boost would pin them at 1.5x forever.
         liveSyncDurationCount: 2,
         liveMaxLatencyDurationCount: 6,
-        maxLiveSyncPlaybackRate: 1.5,
+        maxLiveSyncPlaybackRate: 1,
         maxBufferLength: 45,
         maxMaxBufferLength: 120,
         // Some live edges answer playlist reloads in 10-20s under load; the

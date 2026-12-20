@@ -179,7 +179,7 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
               enabled: true,
               targetLatency: 12,
               targetLatencyTolerance: 2,
-              maxPlaybackRate: 1.25,
+              maxPlaybackRate: 1.05,
               panicMode: true,
               panicThreshold: 20,
             },
@@ -286,6 +286,19 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     hide();
     return () => clearTimeout(timeout);
   }, [isPlaying, showControls]);
+
+  // Background recovery: while the error screen is up, keep probing every
+  // 20s — transient upstream drops heal on their own and the error used to
+  // stick forever until a manual tap. A successful reload clears hasError
+  // and this interval tears itself down.
+  useEffect(() => {
+    if (!hasError) return;
+    const id = setInterval(() => {
+      autoRetriesRef.current = 0;
+      setRetryToken((n) => n + 1);
+    }, 20_000);
+    return () => clearInterval(id);
+  }, [hasError]);
 
   const manualRetry = useCallback(() => {
     autoRetriesRef.current = 0;

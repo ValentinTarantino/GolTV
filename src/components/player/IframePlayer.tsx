@@ -65,6 +65,19 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
     return () => clearTimeout(timer);
   }, [isPrimaryFeed, isLoading, attempt, proxiedUrl]);
 
+  // Background recovery: while the error/timeout notice is up, remount the
+  // frame every 20s — a recovered embed clears the notice on its own.
+  useEffect(() => {
+    if (isPrimaryFeed || (!timedOut && !hasError)) return;
+    const id = setInterval(() => {
+      setHasError(false);
+      setTimedOut(false);
+      setIsLoading(true);
+      setAttempt((value) => value + 1);
+    }, 20_000);
+    return () => clearInterval(id);
+  }, [isPrimaryFeed, timedOut, hasError]);
+
   const dismissTip = () => {
     setShowTip(false);
   };
