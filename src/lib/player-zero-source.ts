@@ -135,10 +135,13 @@ export async function findPlayerZeroChannels(): Promise<Channel[]> {
       const firstKid = Object.keys(clearKeys)[0];
 
       // Manifests on relay-allowlisted hosts must play through the site
-      // relay; CORS-open ones (megacable) stay direct.
+      // relay; CORS-open ones (megacable) stay direct. The relay only
+      // understands HLS, so a DASH manifest always stays direct — the
+      // Automatizador embeds serve those with `access-control-allow-origin: *`.
       let streamUrl = channel.manifestUri;
       try {
-        if (isAllowedStreamUrl(new URL(streamUrl))) {
+        const parsed = new URL(streamUrl);
+        if (isAllowedStreamUrl(parsed) && parsed.pathname.toLowerCase().endsWith(".m3u8")) {
           streamUrl = toHlsProxyUrl(streamUrl);
         }
       } catch {

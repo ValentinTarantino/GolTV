@@ -206,6 +206,10 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
   if (!key) return null;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  // The vault rotates payloads per epoch and some slugs ship broken stubs
+  // for a while: when a fresh resolve fails, keep serving the last good
+  // channel instead of dropping it from the lineup.
+  const stale = hit?.value ?? null;
 
   try {
     // The payload blob is epoch-scoped: the client asks with the current
@@ -213,7 +217,7 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     const cb = Math.floor(Date.now() / 60000);
     const vBuf = await fetchBuf(`${VAULT_BASE}/v/${key}.bin?t=${cb}`);
     const dv = new DataView(vBuf.buffer, vBuf.byteOffset, vBuf.byteLength);
-    if (dv.getUint32(0) !== 0x56364750 || vBuf[4] !== 6) return null;
+    if (dv.getUint32(0) !== 0x56364750 || vBuf[4] !== 6) return stale;
     const ep = dv.getUint32(5);
     const ex = dv.getFloat64(9);
     const ml = dv.getUint32(17);
@@ -225,7 +229,7 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
 
     const kBuf = await fetchBuf(`${VAULT_BASE}/k/${meta.kt}.bin?t=${ep}`);
     const kdv = new DataView(kBuf.buffer, kBuf.byteOffset, kBuf.byteLength);
-    if (kdv.getUint32(0) !== 0x56364b59 || kBuf[4] !== 6 || kdv.getUint32(5) !== ep) return null;
+    if (kdv.getUint32(0) !== 0x56364b59 || kBuf[4] !== 6 || kdv.getUint32(5) !== ep) return stale;
     const kIv = kBuf.subarray(9, 21);
     const kCt = kBuf.subarray(21);
     const kk = await subtle.importKey("raw", gpuKey, "AES-GCM", false, ["decrypt"]);
@@ -242,7 +246,7 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     } else if (ko.ek) {
       masterKey = await subtle.importKey("raw", b64uToU8(ko.ek), "HKDF", false, ["deriveKey"]);
     }
-    if (!masterKey) return null;
+    if (!masterKey) return stale;
 
     const pt = await quadDecrypt(masterKey, meta, ct, `V6|${ep}|${ex}|${key}`);
     const pa = pt[0];
@@ -258,28 +262,37 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     }
     // Newer payloads ship an "AdBlock" wrapper whose only content is an
     // iframe to an external embed player instead of the inline Shaka doc.
-    // Hand the frame URL to the caller — the embed chain only works inside
-    // a real browser (residential IP, same-site fetches), so it must play
-    // framed, not resolved server-side.
     const iframeUrl = firstIframeSrc(html);
-    // Channels still pointing at the retired Automatizador-de-Tokens vault
-    // embed dead stream tokens — keep them out of the lineup.
-    if (iframeUrl && !iframeUrl.includes("Automatizador-de-Tokens")) {
-      // Try to unwrap the embed chain into a direct HLS playlist so the
-      // channel plays through our own player; keep the frame as fallback.
-      const hls = await resolveEmbedHls(iframeUrl).catch(() => null);
-      if (hls) {
-        const direct: GeneradorChannel = { manifestUri: hls, clearKeys: {} };
+    if (!iframeUrl) return stale;
+
+    // The retired Automatizador-de-Tokens frames wrap their channel config
+    // in a key derived from the top-level ancestor origin, and the publisher
+    // allowlisted only its own hosts — the frame answers "not authorized"
+    // here. Replay that chain server-side instead of framing it.
+    if (iframeUrl.includes("Automatizador-de-Tokens")) {
+      const direct = await resolveAutomatizadorEmbed(iframeUrl).catch(() => null);
+      if (direct) {
         cache.set(key, { at: Date.now(), value: direct });
         return direct;
       }
-      const embedded: GeneradorChannel = { manifestUri: "", clearKeys: {}, iframeUrl };
-      cache.set(key, { at: Date.now(), value: embedded });
-      return embedded;
+      // Still unresolvable, and the frame cannot play on our origin either:
+      // keep the channel out of the lineup rather than list a dead entry.
+      return stale;
     }
-    return null;
+
+    // Try to unwrap the embed chain into a direct HLS playlist so the
+    // channel plays through our own player; keep the frame as fallback.
+    const hls = await resolveEmbedHls(iframeUrl).catch(() => null);
+    if (hls) {
+      const direct: GeneradorChannel = { manifestUri: hls, clearKeys: {} };
+      cache.set(key, { at: Date.now(), value: direct });
+      return direct;
+    }
+    const embedded: GeneradorChannel = { manifestUri: "", clearKeys: {}, iframeUrl };
+    cache.set(key, { at: Date.now(), value: embedded });
+    return embedded;
   } catch {
-    return null;
+    return stale;
   }
 }
 
@@ -383,6 +396,238 @@ export async function resolveEmbedHls(iframeUrl: string): Promise<string | null>
     }
   }
   return null;
+}
+
+/* ============================================================
+ * Retired `Automatizador-de-Tokens` embeds
+ *
+ * Some payloads (ESPN above all) still frame the older vault instead of
+ * inlining a Shaka document. That frame cannot play on our origin: it
+ * unwraps its channel config with a key derived from the *top-level*
+ * ancestor, and the publisher allowlisted only its own two hosts. So the
+ * chain is replayed server-side instead — `token.json` → `embeds/<id>` →
+ * the origin-keyed slot in `embeds/<hash>.bin` → the DASH manifest and
+ * ClearKey set, the same shape `parsePlayerHtml` returns.
+ * ============================================================ */
+
+const AUTOMATIZADOR_PAGES = "https://el20chinitdt.github.io/Automatizador-de-Tokens";
+const AUTOMATIZADOR_TOKEN_JSON = `https://raw.githubusercontent.com/el20chinitdt/Automatizador-de-Tokens/refs/heads/main/token.json`;
+
+/**
+ * The two hosts the slot keys were published for (`canal.origins` inside the
+ * blob). Anything else derives a key that decrypts nothing — which is exactly
+ * why the framed player refuses to run here.
+ */
+const EMBED_SLOT_ORIGINS = [
+  "https://canalesenvivodeargentina.blogspot.com",
+  "https://el20chinitdt.github.io",
+];
+
+interface EmbedBlob {
+  version: number;
+  xor?: boolean;
+  sha256?: string;
+  iv: string;
+  data: string;
+  salt: string;
+  hash: string;
+  /** Inline embed key — only present on blobs published before key-slotting. */
+  k?: string;
+}
+
+interface EmbedConfig {
+  baseUrl?: string;
+  token?: string;
+  canal?: {
+    path?: string;
+    clearkey?: string;
+    clearKey?: string;
+  };
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256Hex(input: string | Uint8Array): Promise<string> {
+  const bytes = typeof input === "string" ? te.encode(input) : input;
+  return toHex(new Uint8Array(await subtle.digest("SHA-256", bytes)));
+}
+
+function xorBytes(data: Uint8Array, key: Uint8Array): Uint8Array {
+  const out = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i++) out[i] = data[i] ^ key[i % key.length];
+  return out;
+}
+
+/**
+ * Port of the vault's WebGL "GPU hash": an 8-pass additive scramble over a
+ * 4x1 RGBA texture, one channel per byte. Unscrambling runs the passes with
+ * `u_dir = -1`; the shader's `floor(gl_FragCoord.x)` is the pixel index.
+ */
+function unscrambleSlot(block: Uint8Array): Uint8Array {
+  const out = new Uint8Array(32);
+  for (let half = 0; half < 2; half++) {
+    let cur = block.subarray(half * 16, half * 16 + 16);
+    for (let pass = 1; pass <= 8; pass++) {
+      const nxt = new Uint8Array(16);
+      for (let x = 0; x < 4; x++) {
+        for (let ch = 0; ch < 4; ch++) {
+          const k = ((pass * 37 + x * 11 + ch * 53 + 17) % 251) + 1;
+          const i = x * 4 + ch;
+          nxt[i] = (cur[i] - k + 256) % 256;
+        }
+      }
+      cur = nxt;
+    }
+    out.set(cur, half * 16);
+  }
+  return out;
+}
+
+/** Downloads `embeds/<hash>.bin` and unwraps the slot for a known origin. */
+async function unwrapEmbedSlot(sid: string, salt: string): Promise<string | null> {
+  const binHash = (await sha256Hex(`elchini-bin-v7:${sid}:${salt}`)).slice(0, 24);
+  let bytes: Uint8Array;
+  try {
+    const res = await fetch(`${AUTOMATIZADOR_PAGES}/embeds/${binHash}.bin?t=${Date.now()}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    bytes = new Uint8Array(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+  // Each slot is iv(12) || ciphertext(32) || tag(16).
+  if (bytes.length < 60 || bytes.length % 60 !== 0) return null;
+
+  const aad = te.encode(`elchini-kslot-v7:${sid}:${salt}`);
+  for (const origin of EMBED_SLOT_ORIGINS) {
+    const raw = new Uint8Array(
+      await subtle.digest("SHA-256", te.encode(`elchini-origin-v7:${origin}:${salt}`))
+    );
+    const key = await subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["decrypt"]);
+    for (let off = 0; off + 60 <= bytes.length; off += 60) {
+      try {
+        const pt = new Uint8Array(
+          await subtle.decrypt(
+            { name: "AES-GCM", iv: bytes.subarray(off, off + 12), additionalData: aad, tagLength: 128 },
+            key,
+            bytes.subarray(off + 12, off + 60)
+          )
+        );
+        if (pt.length === 32) return toHex(unscrambleSlot(pt));
+      } catch {
+        // wrong origin for this slot — try the next one
+      }
+    }
+  }
+  return null;
+}
+
+/** Confirms the key really is the one the publisher hashed into `blob.hash`. */
+async function embedKeyIntact(blob: EmbedBlob, keyHex: string): Promise<boolean> {
+  for (const version of ["6", "5", "4"]) {
+    const expected = await sha256Hex(`elchini-embed-integrity-v${version}:${blob.salt}:${keyHex}`);
+    if (expected === blob.hash) return true;
+  }
+  return false;
+}
+
+/** AES-GCM (optionally XOR-pre-shielded) unwrap of the embed payload. */
+async function decryptEmbedBlob(blob: EmbedBlob, keyHex: string): Promise<EmbedConfig | null> {
+  if (blob.version < 4 || blob.version > 6 || !blob.iv || !blob.data) return null;
+  const rawKey = new Uint8Array(Buffer.from(keyHex, "hex"));
+  if (rawKey.length !== 32) return null;
+
+  let enc = b64uToU8(blob.data);
+  if (blob.sha256 && (await sha256Hex(enc)) !== blob.sha256) return null;
+  if (blob.xor || blob.version >= 5) enc = xorBytes(enc, rawKey);
+
+  const aad = te.encode(
+    blob.version === 6 ? "elchini-embed-v6" : blob.version === 5 ? "elchini-embed-v5" : "elchini-embed-v4"
+  );
+  try {
+    const key = await subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["decrypt"]);
+    const pt = await subtle.decrypt(
+      { name: "AES-GCM", iv: b64uToU8(blob.iv), additionalData: aad, tagLength: 128 },
+      key,
+      enc
+    );
+    return JSON.parse(td.decode(pt)) as EmbedConfig;
+  } catch {
+    return null;
+  }
+}
+
+/** Mirrors the frame's `extractToken`: a bare token or one inside a URL. */
+function extractToken(value: string): string {
+  let token = value.trim();
+  if (token.includes("token=")) token = token.split("token=")[1]?.split("&")[0] ?? "";
+  try {
+    token = decodeURIComponent(token);
+  } catch {
+    // malformed escapes — use it verbatim
+  }
+  return token.trim();
+}
+
+/** Parses the frame's `kid:key` ClearKey pair (or `a:b,c:d` list). */
+function parseClearKeyList(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const pair of raw.split(/[,;]/)) {
+    const m = /^\s*([0-9a-fA-F]{32})\s*:\s*([0-9a-fA-F]{32})\s*$/.exec(pair);
+    if (m) out[m[1].toLowerCase()] = m[2].toLowerCase();
+  }
+  return out;
+}
+
+/**
+ * Resolves an `Automatizador-de-Tokens` frame URL to its live manifest and
+ * ClearKey set. Returns null when the embed is missing, its key slot does not
+ * unwrap, or the payload carries no stream path.
+ */
+export async function resolveAutomatizadorEmbed(iframeUrl: string): Promise<GeneradorChannel | null> {
+  let start: URL;
+  try {
+    start = new URL(iframeUrl);
+  } catch {
+    return null;
+  }
+  if (start.protocol !== "https:") return null;
+  const sid = start.searchParams.get("embed_ch")?.trim().toLowerCase();
+  if (!sid) return null;
+
+  let embeds: Record<string, EmbedBlob> | undefined;
+  try {
+    const res = await fetch(`${AUTOMATIZADOR_TOKEN_JSON}?t=${Date.now()}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    embeds = ((await res.json()) as { embeds?: Record<string, EmbedBlob> }).embeds;
+  } catch {
+    return null;
+  }
+
+  const blob = embeds?.[sid];
+  if (!blob?.iv || !blob.data || !blob.salt || !blob.hash) return null;
+
+  const embedKey = blob.k ?? (await unwrapEmbedSlot(sid, blob.salt));
+  if (!embedKey || !(await embedKeyIntact(blob, embedKey))) return null;
+
+  const cfg = await decryptEmbedBlob(blob, embedKey);
+  const path = cfg?.canal?.path?.trim();
+  const base = cfg?.baseUrl?.replace(/\/+$/, "");
+  if (!cfg || !path || !/^https:\/\//.test(base ?? "")) return null;
+
+  const manifestUri = new URL(path, `${base}/`);
+  const token = extractToken(cfg.token ?? "");
+  if (token) manifestUri.searchParams.set("token", token);
+
+  const clearKeys = parseClearKeyList(cfg.canal?.clearkey ?? cfg.canal?.clearKey ?? "");
+  return { manifestUri: manifestUri.href, clearKeys };
 }
 
 /** Pulls `manifestUri` and the `clearKeys` table out of the player HTML. */
