@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Maximize, Pause, Play, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
+import { AlertCircle, Check, Gauge, Maximize, Pause, Play, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { fetchLiveEdgeWall } from "@/lib/live-edge";
 import FootballLoader from "@/components/ui/FootballLoader";
-import WarpGuide from "@/components/ui/WarpGuide";
+import WarpGuide, { useWarpActive } from "@/components/ui/WarpGuide";
 
 interface DashPlayerProps {
   url: string;
@@ -13,6 +14,32 @@ interface DashPlayerProps {
   clearKey?: { kid: string; key: string } | null;
   /** Multi-KID ClearKey table for streams that rotate several key IDs. */
   clearKeys?: Record<string, string> | null;
+}
+
+const SPEED_STORAGE_KEY = "goltv-speed";
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function readSavedSpeed(): number {
+  try {
+    const raw = localStorage.getItem(SPEED_STORAGE_KEY);
+    if (raw === null) return 1;
+    const parsed = parseFloat(raw);
+    return SPEEDS.includes(parsed) ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function saveSpeed(rate: number): void {
+  try {
+    localStorage.setItem(SPEED_STORAGE_KEY, String(rate));
+  } catch {
+    /* ignore */
+  }
+}
+
+function speedLabel(rate: number): string {
+  return `${Number.isInteger(rate) ? rate : rate.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}×`;
 }
 
 /** Minimal shape of the Shaka player we drive, so the import stays dynamic. */
@@ -24,6 +51,7 @@ interface ShakaPlayer {
   addEventListener: (name: string, listener: (event: { type: string }) => void) => void;
   getVariantTracks: () => DashVariantTrack[];
   selectVariantTrack: (track: DashVariantTrack, clearBuffer?: boolean) => void;
+  setPlaybackRate?: (rate: number) => void;
   configure: {
     (config: Record<string, unknown>): void;
     (path: string, value: unknown): void;
@@ -54,7 +82,15 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const playerRef = useRef<{ destroy: () => Promise<void>; unload: () => Promise<void> } | null>(null);
+  const playerRef = useRef<{
+    destroy: () => Promise<void>;
+    unload: () => Promise<void>;
+    setPlaybackRate?: (rate: number) => void;
+    configure?: {
+      (config: Record<string, unknown>): void;
+      (path: string, value: unknown): void;
+    };
+  } | null>(null);
   /**
    * Teardown of the previous channel. Destroying a Shaka player is async and
    * it detaches the media element when it finishes; if the next channel
@@ -79,6 +115,11 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   const [autoQuality, setAutoQuality] = useState(true);
   const [selectedQualityId, setSelectedQualityId] = useState<number | null>(null);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
+  const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(readSavedSpeed);
+  const [liveDelay, setLiveDelay] = useState<number | null>(null);
+  const speedRef = useRef(playbackRate);
+  const warpActive = useWarpActive(hasError);
 
   useEffect(() => {
     if (!showQualityMenu) return;
@@ -90,6 +131,24 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     document.addEventListener("mousedown", closeMenu);
     return () => document.removeEventListener("mousedown", closeMenu);
   }, [showQualityMenu]);
+
+  useEffect(() => {
+    if (!showSpeedMenu) return;
+    const closeMenu = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setShowSpeedMenu(false);
+      }
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowSpeedMenu(false);
+    };
+    document.addEventListener("mousedown", closeMenu);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeMenu);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [showSpeedMenu]);
 
   useEffect(() => {
     const updateFullscreen = () => {
@@ -211,8 +270,43 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
           });
         }
 
-        instance.addEventListener("error", (event: { type: string }) => {
-          console.warn("[canales] dash player error:", event.type);
+        // TEMP DEBUG: capture the exact headers Shaka puts on wire requests.
+        try {
+          const eng = (shaka as unknown as {
+            net?: { NetworkingEngine?: { registerRequestFilter?: (f: (t: number, r: { uri: string; method: string; headers: unknown }) => unknown) => void } };
+          }).net?.NetworkingEngine;
+          eng?.registerRequestFilter?.((_type, request) => {
+            try {
+              const headers: Record<string, string> = {};
+              const h = request.headers as { forEach?: (cb: (v: string, k: string) => void) => void } | undefined;
+              h?.forEach?.((v, k) => { headers[k] = v; });
+              void fetch("/api/eme-test", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ dbg: "req", uri: request.uri, method: request.method, headers }),
+              }).catch(() => {});
+            } catch {
+              /* debug only */
+            }
+            return request;
+          });
+        } catch {
+          /* debug only */
+        }
+
+        instance.addEventListener("error", (event: { type: string; detail?: unknown }) => {
+          const detail =
+            event.detail && typeof event.detail === "object"
+              ? {
+                  name: (event.detail as Error).name,
+                  message: (event.detail as Error).message,
+                  code: (event.detail as { code?: unknown }).code,
+                  severity: (event.detail as { severity?: unknown }).severity,
+                  category: (event.detail as { category?: unknown }).category,
+                  data: (event.detail as { data?: unknown }).data,
+                }
+              : event.detail;
+          console.warn("[canales] dash player error:", event.type, detail ?? event);
           onFatal();
         });
 
@@ -234,6 +328,13 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
 
         setIsLoading(false);
         autoRetriesRef.current = 0;
+        // Restore the viewer's speed choice on the fresh player: Shaka's
+        // liveSync would otherwise fight a manual rate, so it stays off
+        // until the viewer returns to 1×.
+        const rate = speedRef.current;
+        video.playbackRate = rate;
+        instance.setPlaybackRate?.(rate);
+        instance.configure?.("streaming.liveSync.enabled", rate === 1);
         video.play().catch(() => {
           // Autoplay with sound is blocked until the user interacts: retry
           // muted so the channel still starts instead of staying black.
@@ -242,7 +343,18 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
           video.play().catch(() => {});
         });
       } catch (error) {
-        console.error("[canales] dash player failed:", error);
+        const detail =
+          error && typeof error === "object"
+            ? {
+                name: (error as Error).name,
+                message: (error as Error).message,
+                code: (error as { code?: unknown }).code,
+                severity: (error as { severity?: unknown }).severity,
+                category: (error as { category?: unknown }).category,
+                data: (error as { data?: unknown }).data,
+              }
+            : String(error);
+        console.error("[canales] dash player failed:", detail, error);
         onFatal();
       }
     })();
@@ -300,9 +412,79 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     return () => clearInterval(id);
   }, [hasError]);
 
+  // Glass-to-glass delay: the relay serves the same playlist the player
+  // loaded, so its PDT wall-clock marks the newest available picture. The
+  // playhead's distance to the seekable live edge adds the rest. Feeds
+  // without PDT (DASH, VOD) simply never show the badge.
+  useEffect(() => {
+    if (!isPlaying || hasError) {
+      setLiveDelay(null);
+      return;
+    }
+    let cancelled = false;
+    const tick = async () => {
+      const video = videoRef.current;
+      if (!video || video.paused) return;
+      const edgeWall = await fetchLiveEdgeWall(url);
+      if (cancelled) return;
+      let behindEdge = 0;
+      try {
+        const seekable = video.seekable;
+        if (seekable.length > 0) {
+          behindEdge = Math.max(0, seekable.end(seekable.length - 1) - video.currentTime);
+        }
+      } catch {
+        /* seekable can throw while the source is swapping */
+      }
+      // PDT feeds get the true glass-to-glass delay; feeds without PDT fall
+      // back to the playhead's distance behind the seekable live edge.
+      const delay = edgeWall === null
+        ? (video.seekable.length > 0 ? Math.round(behindEdge) : null)
+        : Math.round(Math.max(0, (Date.now() - edgeWall) / 1000) + behindEdge);
+      if (delay === null) {
+        setLiveDelay(null);
+        return;
+      }
+      setLiveDelay(delay);
+      // A catch-up speed only exists to close the gap: once the playhead is
+      // back near the live edge, holding >1× would run it into the buffer
+      // wall, so the rate returns to 1× (and liveSync back on) by itself.
+      if (delay <= 5 && speedRef.current > 1) {
+        speedRef.current = 1;
+        setPlaybackRate(1);
+        saveSpeed(1);
+        video.playbackRate = 1;
+        const player = playerRef.current;
+        player?.setPlaybackRate?.(1);
+        player?.configure?.("streaming.liveSync.enabled", true);
+      }
+    };
+    void tick();
+    const id = setInterval(() => void tick(), 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [url, isPlaying, hasError]);
+
   const manualRetry = useCallback(() => {
     autoRetriesRef.current = 0;
     setRetryToken((n) => n + 1);
+  }, []);
+
+  const selectSpeed = useCallback((rate: number) => {
+    speedRef.current = rate;
+    setPlaybackRate(rate);
+    saveSpeed(rate);
+    const video = videoRef.current;
+    if (video) video.playbackRate = rate;
+    const player = playerRef.current;
+    player?.setPlaybackRate?.(rate);
+    // Shaka's liveSync continuously rewrites playbackRate to hold its target
+    // latency — it would erase a manual speed. Off while the viewer chose
+    // another rate; back on at 1×.
+    player?.configure?.("streaming.liveSync.enabled", rate === 1);
+    setShowSpeedMenu(false);
   }, []);
 
   const togglePlay = useCallback(() => {
@@ -401,7 +583,9 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
         <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-10">
           <div className="flex flex-col items-center gap-2 sm:gap-3 text-center px-4 sm:px-6">
             <AlertCircle size={32} strokeWidth={3} className="text-accent-red" />
-            <span className="text-xs sm:text-sm font-medium text-text-primary">{t.player.warpError}</span>
+            <span className="text-xs sm:text-sm font-medium text-text-primary">
+              {warpActive ? t.player.warpErrorActive : t.player.warpError}
+            </span>
             <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
@@ -466,6 +650,61 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setShowSpeedMenu((visible) => !visible);
+                }}
+                className="flex h-7 min-w-7 items-center justify-center gap-1 rounded-lg px-1 text-white/90 transition-colors hover:bg-white/10 sm:h-8 sm:min-w-8"
+                id="dash-speed-btn"
+                title={t.player.speed}
+                aria-label={`${t.player.speed}: ${speedLabel(playbackRate)}`}
+                aria-expanded={showSpeedMenu}
+              >
+                <Gauge size={14} strokeWidth={3} />
+                <span className="hidden text-[10px] font-black uppercase sm:inline">{speedLabel(playbackRate)}</span>
+              </button>
+
+              {showSpeedMenu && (
+                <div
+                  className="absolute bottom-full right-0 mb-2 w-28 bg-black/95 border-2 border-white shadow-brutal z-30 py-1"
+                  id="dash-speed-menu"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="border-b border-white/20 px-3 py-1 text-[10px] font-black uppercase text-white/50">
+                    {t.player.speed}
+                  </div>
+                  {SPEEDS.map((rate) => {
+                    const isActive = playbackRate === rate;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => selectSpeed(rate)}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold uppercase transition-colors hover:bg-white/10 ${
+                          isActive ? "text-accent-primary" : "text-white"
+                        }`}
+                        id={`dash-speed-${rate}`}
+                      >
+                        <span>{speedLabel(rate)}</span>
+                        {isActive && <Check size={12} strokeWidth={3} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {liveDelay !== null && (
+              <span
+                className="text-[10px] sm:text-xs font-bold text-white/70 tabular-nums"
+                title={t.player.delay}
+                id="dash-live-delay"
+              >
+                {liveDelay}s
+              </span>
+            )}
             {qualityTracks.length > 0 && (
               <div className="relative">
                 <button

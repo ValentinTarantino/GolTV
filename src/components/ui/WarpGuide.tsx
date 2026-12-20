@@ -1,9 +1,50 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Download, X } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+
+/**
+ * Whether Cloudflare WARP (1.1.1.1) is connected right now. Cloudflare's own
+ * trace endpoint reports `warp=on|off`; when the check fails we answer
+ * `false` so error screens keep the default install message. Probed lazily —
+ * only when `enabled` flips true (i.e. an error screen is showing).
+ */
+export function useWarpActive(enabled: boolean): boolean {
+  const [active, setActive] = useState(false);
+  const [probed, setProbed] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) {
+      setActive(false);
+      setProbed(false);
+      return;
+    }
+    if (probed || typeof fetch !== "function") return;
+    let cancelled = false;
+    // 1.1.1.1's trace answers ACAO:* (engage.cloudflareclient.com does not)
+    // and reports warp=on only for requests that left through the WARP
+    // tunnel, so the browser sees its own connection state.
+    fetch("https://1.1.1.1/cdn-cgi/trace", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(6000),
+    })
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((body) => {
+        if (!cancelled) setActive(/warp=on/.test(body));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setProbed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, probed]);
+
+  return active;
+}
 
 /**
  * "Guía" button + install card for Cloudflare 1.1.1.1. Used on player error

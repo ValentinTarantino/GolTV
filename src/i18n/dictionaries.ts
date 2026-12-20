@@ -625,7 +625,8 @@ export const dictionaries = {
       volume: "VOLUMEN",
       mute: "Silenciar",
       unmute: "Activar sonido",
-      warpError: "Si no te anda el reproductor, instalá 1.1.1.1. Si sigue sin funcionar, probá otras fuentes",
+      warpError: "Se cortó la señal. Reintentá o probá otra fuente — si nada funciona, 1.1.1.1 suele destrabarlo",
+      warpErrorActive: "Se cortó la señal. Reintentá o probá otra fuente — ojo: algunas fuentes bloquean 1.1.1.1 cuando está activo",
       warpGuide: "GUÍA",
       warpGuideTitle: "CÓMO USAR 1.1.1.1",
       warpStep1:
@@ -635,6 +636,8 @@ export const dictionaries = {
       warpExtra:
         "EXTRA: Si aún no anda esa opción/reproductor, cambiá a otra fuente.",
       warpDownload: "DESCARGAR 1.1.1.1",
+      speed: "VELOCIDAD",
+      delay: "Retraso respecto al vivo",
     },
     chat: {
       title: "CHAT EN VIVO",
@@ -1157,7 +1160,8 @@ export const dictionaries = {
       volume: "VOLUME",
       mute: "Mute",
       unmute: "Unmute",
-      warpError: "Player not working? Install 1.1.1.1. If it still doesn't work, try other sources",
+      warpError: "Signal dropped. Retry or try another source — if nothing works, 1.1.1.1 usually fixes it",
+      warpErrorActive: "Signal dropped. Retry or try another source — note: some sources block 1.1.1.1 when it's on",
       warpGuide: "GUIDE",
       warpGuideTitle: "HOW TO USE 1.1.1.1",
       warpStep1:
@@ -1167,6 +1171,8 @@ export const dictionaries = {
       warpExtra:
         "EXTRA: If that option/player still doesn't work, switch to another source.",
       warpDownload: "DOWNLOAD 1.1.1.1",
+      speed: "SPEED",
+      delay: "Delay behind live",
     },
     chat: {
       title: "LIVE CHAT",
@@ -1367,7 +1373,8 @@ export const dictionaries = {
       volume: "VOLUME",
       mute: "Silenciar",
       unmute: "Ativar som",
-      warpError: "O player não funciona? Instale o 1.1.1.1. Se ainda não funcionar, tente outras fontes",
+      warpError: "O sinal caiu. Tente novamente ou troque de fonte — se nada funcionar, o 1.1.1.1 costuma resolver",
+      warpErrorActive: "O sinal caiu. Tente novamente ou troque de fonte — atenção: algumas fontes bloqueiam o 1.1.1.1 quando ativo",
       warpGuide: "GUIA",
       warpGuideTitle: "COMO USAR O 1.1.1.1",
       warpStep1:
@@ -1377,6 +1384,8 @@ export const dictionaries = {
       warpExtra:
         "EXTRA: Se essa opção/player ainda não funcionar, troque para outra fonte.",
       warpDownload: "BAIXAR 1.1.1.1",
+      speed: "VELOCIDADE",
+      delay: "Atraso em relação ao vivo",
     },
     chat: {
       title: "CHAT AO VIVO",

@@ -3,10 +3,10 @@
 import { useRef, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import Hls from "hls.js";
-import { Play, Pause, Maximize, Volume1, Volume2, VolumeX, AlertCircle, RefreshCw, Settings, Check } from "lucide-react";
+import { Play, Pause, Maximize, Volume1, Volume2, VolumeX, AlertCircle, RefreshCw, Settings, Check, Gauge } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import FootballLoader from "@/components/ui/FootballLoader";
-import WarpGuide from "@/components/ui/WarpGuide";
+import WarpGuide, { useWarpActive } from "@/components/ui/WarpGuide";
 import IframePlayer from "./IframePlayer";
 import DashPlayer from "./DashPlayer";
 import type { IframeChannelBridgeProps } from "./useIframeChannelBridge";
@@ -28,6 +28,8 @@ interface QualityLevelInfo {
 
 const QUALITY_STORAGE_KEY = "goltv-quality";
 const VOLUME_STORAGE_KEY = "goltv-volume";
+const SPEED_STORAGE_KEY = "goltv-speed";
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /** Saved quality preference: -1/auto by default, otherwise a rendition height. */
 function readSavedQualityHeight(): number {
@@ -70,6 +72,30 @@ function saveVolume(volume: number): void {
   }
 }
 
+/** Saved playback speed; 1× unless the viewer picked another. */
+function readSavedSpeed(): number {
+  try {
+    const raw = localStorage.getItem(SPEED_STORAGE_KEY);
+    if (raw === null) return 1;
+    const parsed = parseFloat(raw);
+    return SPEEDS.includes(parsed) ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function saveSpeed(rate: number): void {
+  try {
+    localStorage.setItem(SPEED_STORAGE_KEY, String(rate));
+  } catch {
+    /* ignore */
+  }
+}
+
+function speedLabel(rate: number): string {
+  return `${Number.isInteger(rate) ? rate : rate.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}×`;
+}
+
 function levelLabel(level: QualityLevelInfo): string {
   if (level.height > 0) return `${level.height}p`;
   if (level.bitrate > 0) return `${(level.bitrate / 1_000_000).toFixed(1)} Mbps`;
@@ -101,8 +127,12 @@ function HlsPlayer({
   const [activeLevel, setActiveLevel] = useState(-1);
   const [autoLevel, setAutoLevel] = useState(true);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
+  const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(readSavedSpeed);
+  const [liveDelay, setLiveDelay] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const manualLevelRef = useRef(-1);
+  const warpActive = useWarpActive(hasError);
 
   useEffect(() => {
     const updateFullscreen = () => {
@@ -130,6 +160,87 @@ function HlsPlayer({
       document.removeEventListener("keydown", handleEscape);
     };
   }, [showQualityMenu]);
+
+  useEffect(() => {
+    if (!showSpeedMenu) return;
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setShowSpeedMenu(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowSpeedMenu(false);
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [showSpeedMenu]);
+
+  // Manual speed is a viewer preference: hls.js never rewrites
+  // media.playbackRate (its live-sync catch-up is disabled via
+  // maxLiveSyncPlaybackRate: 1), so the element value always wins.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) video.playbackRate = playbackRate;
+  }, [playbackRate]);
+
+  // Glass-to-glass delay: each playlist fragment carries the wall-clock
+  // PDT of its first frame, so the fragment under the playhead maps
+  // currentTime straight onto real time. Segments without PDT are skipped;
+  // feeds that ship none simply never show the badge.
+  useEffect(() => {
+    if (!isPlaying || hasError) {
+      setLiveDelay(null);
+      return;
+    }
+    const id = setInterval(() => {
+      const video = videoRef.current;
+      const hls = hlsRef.current;
+      if (!video || video.paused || !hls) return;
+      const details = hls.latestLevelDetails;
+      const fragments = details?.fragments;
+      if (!details?.live || !fragments?.length) {
+        setLiveDelay(null);
+        return;
+      }
+      const t = video.currentTime;
+      const fallbackDuration = details.targetduration || 6;
+      const withPdt = fragments.filter((frag) => frag.programDateTime != null);
+      let delay: number;
+      if (withPdt.length) {
+        // PDT feeds: map the playhead onto wall-clock time for the true
+        // glass-to-glass delay.
+        let frag = withPdt[withPdt.length - 1];
+        for (const candidate of withPdt) {
+          if (t < candidate.start + (candidate.duration || fallbackDuration)) {
+            frag = candidate;
+            break;
+          }
+        }
+        const wallMs = frag.programDateTime! + (t - frag.start) * 1000;
+        delay = Math.max(0, Math.round((Date.now() - wallMs) / 1000));
+      } else {
+        // No PDT (kora-plus and friends): the best available measure is how
+        // far the playhead sits behind the newest segment in the window.
+        const last = fragments[fragments.length - 1];
+        const edge = last.start + (last.duration || fallbackDuration);
+        delay = Math.max(0, Math.round(edge - t));
+      }
+      setLiveDelay(delay);
+      // A catch-up speed only exists to close the gap: once the playhead is
+      // back near the live edge, holding 1.5×/2× would run it into the
+      // buffer wall, so the rate returns to 1× on its own.
+      if (delay <= 5 && playbackRate > 1) {
+        setPlaybackRate(1);
+        saveSpeed(1);
+        video.playbackRate = 1;
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isPlaying, hasError, playbackRate]);
 
   // Background recovery: while the error screen is up, keep probing every
   // 20s — transient upstream drops heal on their own and the error used to
@@ -514,6 +625,12 @@ function HlsPlayer({
     setShowQualityMenu(false);
   };
 
+  const selectSpeed = (rate: number) => {
+    setPlaybackRate(rate);
+    saveSpeed(rate);
+    setShowSpeedMenu(false);
+  };
+
   const currentQualityLabel = autoLevel
     ? t.player.autoQuality
     : levels.find((level) => level.index === activeLevel)
@@ -567,7 +684,9 @@ function HlsPlayer({
         <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-10">
           <div className="flex flex-col items-center gap-2 sm:gap-3 text-center px-4 sm:px-6">
             <AlertCircle size={32} strokeWidth={3} className="text-accent-red" />
-            <span className="text-xs sm:text-sm font-medium text-text-primary">{t.player.warpError}</span>
+            <span className="text-xs sm:text-sm font-medium text-text-primary">
+              {warpActive ? t.player.warpErrorActive : t.player.warpError}
+            </span>
             <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
@@ -648,6 +767,59 @@ function HlsPlayer({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="relative">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowSpeedMenu((v) => !v);
+                }}
+                className="flex h-7 min-w-7 sm:h-8 sm:min-w-8 items-center justify-center gap-1 rounded-lg px-1 text-white/90 transition-colors hover:bg-white/10"
+                id="player-speed-btn"
+                title={t.player.speed}
+                aria-label={`${t.player.speed}: ${speedLabel(playbackRate)}`}
+                aria-expanded={showSpeedMenu}
+              >
+                <Gauge size={14} strokeWidth={3} />
+                <span className="hidden text-[10px] font-black uppercase sm:inline">{speedLabel(playbackRate)}</span>
+              </button>
+
+              {showSpeedMenu && (
+                <div
+                  className="absolute bottom-full right-0 mb-2 w-28 bg-black/95 border-2 border-white shadow-brutal z-30 py-1"
+                  id="player-speed-menu"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="px-3 py-1 text-[10px] font-black uppercase text-white/50 border-b border-white/20">
+                    {t.player.speed}
+                  </div>
+                  {SPEEDS.map((rate) => {
+                    const isActive = playbackRate === rate;
+                    return (
+                      <button
+                        key={rate}
+                        onClick={() => selectSpeed(rate)}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-bold uppercase transition-colors hover:bg-white/10 ${
+                          isActive ? "text-accent-primary" : "text-white"
+                        }`}
+                        id={`player-speed-${rate}`}
+                      >
+                        <span>{speedLabel(rate)}</span>
+                        {isActive && <Check size={12} strokeWidth={3} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {liveDelay !== null && (
+              <span
+                className="text-[10px] sm:text-xs font-bold text-white/70 tabular-nums"
+                title={t.player.delay}
+                id="player-live-delay"
+              >
+                {liveDelay}s
+              </span>
+            )}
             {levels.length > 0 && (
               <div className="relative">
                 <button
