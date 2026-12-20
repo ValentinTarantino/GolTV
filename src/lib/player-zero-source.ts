@@ -31,8 +31,8 @@ const SLUG_MAP: Record<string, string> = {
 };
 
 const DEFAULT_SLUGS = [
-  "tnt-sports",
   "espn-premium",
+  "tnt-sports",
   "tyc-sports",
   "espn",
   "espn-2",

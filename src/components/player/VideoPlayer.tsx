@@ -28,7 +28,6 @@ interface QualityLevelInfo {
 
 const QUALITY_STORAGE_KEY = "goltv-quality";
 const VOLUME_STORAGE_KEY = "goltv-volume";
-const SPEED_STORAGE_KEY = "goltv-speed";
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /** Saved quality preference: -1/auto by default, otherwise a rendition height. */
@@ -72,25 +71,6 @@ function saveVolume(volume: number): void {
   }
 }
 
-/** Saved playback speed; 1× unless the viewer picked another. */
-function readSavedSpeed(): number {
-  try {
-    const raw = localStorage.getItem(SPEED_STORAGE_KEY);
-    if (raw === null) return 1;
-    const parsed = parseFloat(raw);
-    return SPEEDS.includes(parsed) ? parsed : 1;
-  } catch {
-    return 1;
-  }
-}
-
-function saveSpeed(rate: number): void {
-  try {
-    localStorage.setItem(SPEED_STORAGE_KEY, String(rate));
-  } catch {
-    /* ignore */
-  }
-}
 
 function speedLabel(rate: number): string {
   return `${Number.isInteger(rate) ? rate : rate.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}×`;
@@ -128,10 +108,11 @@ function HlsPlayer({
   const [autoLevel, setAutoLevel] = useState(true);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(readSavedSpeed);
+  const [playbackRate, setPlaybackRate] = useState(1);
   const [liveDelay, setLiveDelay] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const manualLevelRef = useRef(-1);
+  const lastStreamUrlRef = useRef(url);
   const warpActive = useWarpActive(hasError);
 
   useEffect(() => {
@@ -192,10 +173,9 @@ function HlsPlayer({
   // currentTime straight onto real time. Segments without PDT are skipped;
   // feeds that ship none simply never show the badge.
   useEffect(() => {
-    if (!isPlaying || hasError) {
-      setLiveDelay(null);
-      return;
-    }
+    // The badge is gated by isPlaying/hasError at render time, so the stale
+    // value can simply be left alone here.
+    if (!isPlaying || hasError) return;
     const id = setInterval(() => {
       const video = videoRef.current;
       const hls = hlsRef.current;
@@ -230,12 +210,23 @@ function HlsPlayer({
         delay = Math.max(0, Math.round(edge - t));
       }
       setLiveDelay(delay);
-      // A catch-up speed only exists to close the gap: once the playhead is
-      // back near the live edge, holding 1.5×/2× would run it into the
-      // buffer wall, so the rate returns to 1× on its own.
-      if (delay <= 5 && playbackRate > 1) {
+      // Seconds of playable media ahead of the playhead — the playlist edge
+      // runs ahead of the real buffer, so buffered.end is the honest
+      // distance to the wall.
+      let bufferedAhead: number | null = null;
+      try {
+        const buffered = video.buffered;
+        if (buffered.length > 0) {
+          bufferedAhead = Math.max(0, buffered.end(buffered.length - 1) - t);
+        }
+      } catch {
+        /* buffered can throw while the source is swapping */
+      }
+      // A catch-up speed only exists to close the gap: the viewer wants the
+      // rate to brake while ~5s of downloaded media still remain ahead, so
+      // it returns to 1× on its own before touching the wall.
+      if (bufferedAhead !== null && bufferedAhead <= 5 && playbackRate > 1) {
         setPlaybackRate(1);
-        saveSpeed(1);
         video.playbackRate = 1;
       }
     }, 1000);
@@ -259,6 +250,13 @@ function HlsPlayer({
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
+    }
+
+    // Speed is per-source: a different channel/reproductor always starts at
+    // 1× (retries of the same stream keep the viewer's rate).
+    if (lastStreamUrlRef.current !== url) {
+      lastStreamUrlRef.current = url;
+      setPlaybackRate(1);
     }
 
     setIsLoading(true);
@@ -627,7 +625,6 @@ function HlsPlayer({
 
   const selectSpeed = (rate: number) => {
     setPlaybackRate(rate);
-    saveSpeed(rate);
     setShowSpeedMenu(false);
   };
 
@@ -811,7 +808,7 @@ function HlsPlayer({
                 </div>
               )}
             </div>
-            {liveDelay !== null && (
+            {liveDelay !== null && isPlaying && !hasError && (
               <span
                 className="text-[10px] sm:text-xs font-bold text-white/70 tabular-nums"
                 title={t.player.delay}

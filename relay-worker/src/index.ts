@@ -116,6 +116,25 @@ function withPassthrough(upstreamRes: Response, extra: Record<string, string>): 
   return headers;
 }
 
+/**
+ * Browsers' MediaSource rejects `video/iso.segment` in addSourceBuffer —
+ * Shaka hands the segment Content-Type straight to MSE, so every fMP4
+ * stream died with NotSupportedError once segments flowed through the
+ * relay. `video/mp4` is the MIME browsers accept for the same CMAF bytes.
+ */
+function clientSegmentMime(contentType: string | null | undefined): string {
+  const base = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  if (base === "video/iso.segment") return "video/mp4";
+  if (base === "audio/iso.segment") return "audio/mp4";
+  return contentType?.trim() || "application/octet-stream";
+}
+
+function withSegmentPassthrough(upstreamRes: Response): Headers {
+  const headers = withPassthrough(upstreamRes, SEGMENT_HEADERS);
+  headers.set("Content-Type", clientSegmentMime(upstreamRes.headers.get("content-type")));
+  return headers;
+}
+
 /* ------------------------------------------------------------------ *
  * LPF (partidos) — mirrors sealed-url.ts openLpfUrl + hls-relay relaySegment
  * ------------------------------------------------------------------ */
@@ -493,14 +512,14 @@ async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: WorkerCt
     if (request.method === "HEAD") {
       return new Response(null, {
         status: upstreamRes.status,
-        headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+        headers: withSegmentPassthrough(upstreamRes),
       });
     }
 
     return new Response(upstreamRes.body, {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,
-      headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+      headers: withSegmentPassthrough(upstreamRes),
     });
   } catch (error) {
     console.warn("[seg-relay] lpf upstream failed:", error);
@@ -688,7 +707,7 @@ async function handleCanalSeg(request: Request, env: Env, url: URL, ctx?: Worker
     if (request.method === "HEAD") {
       return new Response(null, {
         status: upstreamRes.status,
-        headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+        headers: withSegmentPassthrough(upstreamRes),
       });
     }
 
@@ -712,13 +731,13 @@ async function handleCanalSeg(request: Request, env: Env, url: URL, ctx?: Worker
         return new Response(forClient, {
           status: upstreamRes.status,
           statusText: upstreamRes.statusText,
-          headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+          headers: withSegmentPassthrough(upstreamRes),
         });
       }
       return new Response(upstreamRes.body, {
         status: upstreamRes.status,
         statusText: upstreamRes.statusText,
-        headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+        headers: withSegmentPassthrough(upstreamRes),
       });
     }
 
@@ -741,7 +760,7 @@ async function handleCanalSeg(request: Request, env: Env, url: URL, ctx?: Worker
     return new Response(new Uint8Array(finalBody), {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,
-      headers: withPassthrough(upstreamRes, SEGMENT_HEADERS),
+      headers: withSegmentPassthrough(upstreamRes),
     });
   } catch (error) {
     console.warn("[seg-relay] canal upstream failed:", error);
@@ -759,12 +778,23 @@ interface R2ObjectLike {
   size?: number;
   arrayBuffer?(): Promise<ArrayBuffer>;
   body?: ReadableStream | null;
-  httpMetadata?: { contentType?: string };
+  httpMetadata?: { contentType?: string; cacheControl?: string };
+}
+
+interface R2ListedObject {
+  key: string;
+  size?: number;
+  httpMetadata?: { contentType?: string; cacheControl?: string };
 }
 
 interface R2BucketLike {
   head(key: string): Promise<R2ObjectLike | null>;
   get(key: string): Promise<R2ObjectLike | null>;
+  list(options?: {
+    prefix?: string;
+    cursor?: string;
+    limit?: number;
+  }): Promise<{ objects: R2ListedObject[]; truncated: boolean; cursor?: string }>;
   put(
     key: string,
     value: ArrayBuffer | Uint8Array | ReadableStream,
@@ -789,7 +819,7 @@ async function r2PutSegment(
   const key = r2SegmentKey(kind, token);
   await bucket.put(key, body, {
     httpMetadata: {
-      contentType: contentType || "application/octet-stream",
+      contentType: clientSegmentMime(contentType),
       cacheControl: "public, max-age=86400, immutable",
     },
   });
@@ -822,7 +852,7 @@ async function r2ServeSegment(
   const obj = await bucket.get(key).catch(() => null);
   if (!obj) return null;
   const headers = new Headers(SEGMENT_HEADERS);
-  headers.set("Content-Type", obj.httpMetadata?.contentType || "application/octet-stream");
+  headers.set("Content-Type", clientSegmentMime(obj.httpMetadata?.contentType));
   if (obj.size != null) headers.set("Content-Length", String(obj.size));
   if (obj.body) {
     return new Response(obj.body, { status: 200, headers });
@@ -1197,7 +1227,7 @@ async function handleMediaR2(request: Request, env: Env, url: URL): Promise<Resp
   if (!obj) return new Response("Not found", { status: 404 });
 
   const headers = new Headers(SEGMENT_HEADERS);
-  headers.set("Content-Type", obj.httpMetadata?.contentType || "application/octet-stream");
+  headers.set("Content-Type", clientSegmentMime(obj.httpMetadata?.contentType));
   headers.set("Access-Control-Allow-Origin", "*");
   if (obj.size != null) headers.set("Content-Length", String(obj.size));
 
@@ -1210,15 +1240,77 @@ async function handleMediaR2(request: Request, env: Env, url: URL): Promise<Resp
   return new Response(body, { status: 200, headers });
 }
 
+/**
+ * One-shot admin: rewrites stored segment Content-Type metadata so MSE
+ * clients get `video/mp4` instead of `video/iso.segment`. Objects populated
+ * before the mime normalization keep serving the old type through the
+ * direct R2 URL (which bypasses this worker), so they need a metadata
+ * rewrite — the body streams R2→R2 without leaving Cloudflare.
+ * Guarded by CANALES_PROXY_SECRET via ?key= or x-admin-key.
+ */
+async function handleFixSegMime(request: Request, env: Env, url: URL): Promise<Response> {
+  const secret = env.CANALES_PROXY_SECRET?.trim();
+  const provided = url.searchParams.get("key") ?? request.headers.get("x-admin-key") ?? "";
+  if (!secret || provided !== secret) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  const bucket = env.SEGMENTS_BUCKET;
+  if (!bucket) return new Response("R2 not configured", { status: 500 });
+  if (request.method !== "POST") {
+    return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+  }
+
+  const prefix = (url.searchParams.get("prefix") ?? "v1/").replace(/\/+$/, "") + "/";
+  const maxObjects = Math.min(Number(url.searchParams.get("max") ?? "5000") || 5000, 20000);
+  let cursor: string | undefined;
+  let scanned = 0;
+  let fixed = 0;
+  const fixedKeys: string[] = [];
+
+  do {
+    const listed = await bucket.list({ prefix, cursor, limit: 1000 });
+    for (const item of listed.objects) {
+      if (scanned >= maxObjects) break;
+      scanned++;
+      const ct = item.httpMetadata?.contentType ?? "";
+      const base = ct.split(";")[0].trim().toLowerCase();
+      const fixedType =
+        base === "video/iso.segment" ? "video/mp4"
+        : base === "audio/iso.segment" ? "audio/mp4"
+        : null;
+      if (!fixedType) continue;
+      const obj = await bucket.get(item.key).catch(() => null);
+      if (!obj?.body) continue;
+      await bucket
+        .put(item.key, obj.body, {
+          httpMetadata: {
+            contentType: fixedType,
+            cacheControl: obj.httpMetadata?.cacheControl || "public, max-age=86400, immutable",
+          },
+        })
+        .catch(() => {});
+      fixed++;
+      if (fixedKeys.length < 20) fixedKeys.push(item.key);
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor && scanned < maxObjects);
+
+  return Response.json({ scanned, fixed, prefix, fixedKeys });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: WorkerCtx): Promise<Response> {
     const t0 = performance.now();
     const url = new URL(request.url);
 
     let res: Response;
-    // media.goltv.stream serves R2 objects with CORS
-    if (url.hostname === "media.goltv.stream") {
+    // media.goltv.stream serves R2 objects with CORS; /v1/* on workers.dev is
+    // the same handler so MEDIA_CDN_BASE can point here and every stored
+    // segment gets the MSE-safe Content-Type regardless of object metadata.
+    if (url.hostname === "media.goltv.stream" || url.pathname.startsWith("/v1/")) {
       res = await handleMediaR2(request, env, url);
+    } else if (url.pathname === "/api/admin/fix-seg-mime") {
+      res = await handleFixSegMime(request, env, url);
     } else if (url.pathname === "/api/hls/seg" || url.pathname.startsWith("/api/hls/seg/")) {
       res = await handleLpfSeg(request, env, url, ctx);
     } else if (url.pathname === "/api/canales/seg" || url.pathname.startsWith("/api/canales/seg/")) {

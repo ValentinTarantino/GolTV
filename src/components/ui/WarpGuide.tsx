@@ -15,13 +15,19 @@ export function useWarpActive(enabled: boolean): boolean {
   const [active, setActive] = useState(false);
   const [probed, setProbed] = useState(false);
 
-  useEffect(() => {
+  // Reset when the probe gets disabled: adjusting state during render is
+  // the sanctioned pattern for state that must follow a prop.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) {
+    setWasEnabled(enabled);
     if (!enabled) {
       setActive(false);
       setProbed(false);
-      return;
     }
-    if (probed || typeof fetch !== "function") return;
+  }
+
+  useEffect(() => {
+    if (!enabled || probed || typeof fetch !== "function") return;
     let cancelled = false;
     // 1.1.1.1's trace answers ACAO:* (engage.cloudflareclient.com does not)
     // and reports warp=on only for requests that left through the WARP

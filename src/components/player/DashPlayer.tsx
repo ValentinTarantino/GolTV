@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Gauge, Maximize, Pause, Play, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
+import type { CSSProperties } from "react";
+import { AlertCircle, Check, Gauge, Maximize, Pause, Play, RefreshCw, Settings, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { fetchLiveEdgeWall } from "@/lib/live-edge";
 import FootballLoader from "@/components/ui/FootballLoader";
@@ -16,23 +17,25 @@ interface DashPlayerProps {
   clearKeys?: Record<string, string> | null;
 }
 
-const SPEED_STORAGE_KEY = "goltv-speed";
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const VOLUME_STORAGE_KEY = "goltv-volume";
 
-function readSavedSpeed(): number {
+/** Saved volume (0..1). Without a stored value the player starts at full. */
+function readSavedVolume(): number {
   try {
-    const raw = localStorage.getItem(SPEED_STORAGE_KEY);
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
     if (raw === null) return 1;
     const parsed = parseFloat(raw);
-    return SPEEDS.includes(parsed) ? parsed : 1;
+    if (Number.isNaN(parsed)) return 1;
+    return Math.min(1, Math.max(0, parsed));
   } catch {
     return 1;
   }
 }
 
-function saveSpeed(rate: number): void {
+function saveVolume(volume: number): void {
   try {
-    localStorage.setItem(SPEED_STORAGE_KEY, String(rate));
+    localStorage.setItem(VOLUME_STORAGE_KEY, volume.toFixed(2));
   } catch {
     /* ignore */
   }
@@ -101,6 +104,7 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -116,7 +120,7 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   const [selectedQualityId, setSelectedQualityId] = useState<number | null>(null);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(readSavedSpeed);
+  const [playbackRate, setPlaybackRate] = useState(1);
   const [liveDelay, setLiveDelay] = useState<number | null>(null);
   const speedRef = useRef(playbackRate);
   const warpActive = useWarpActive(hasError);
@@ -173,6 +177,10 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     if (autoRetryKeyRef.current !== streamKey) {
       autoRetryKeyRef.current = streamKey;
       autoRetriesRef.current = 0;
+      // Speed is per-source: a different channel/reproductor always starts
+      // at 1× (retries of the same stream keep the viewer's rate).
+      speedRef.current = 1;
+      setPlaybackRate(1);
     }
 
     const onFatal = () => {
@@ -218,6 +226,9 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
         const player = new shaka.Player();
         instance = player as unknown as ShakaPlayer;
         playerRef.current = player as unknown as { destroy: () => Promise<void>; unload: () => Promise<void> };
+        if (process.env.NODE_ENV === "development") {
+          (window as unknown as { __dashPlayer?: unknown }).__dashPlayer = player;
+        }
         // Mirrors the streaming config of the channel's own player: live
         // feeds need stall skipping and aggressive retries, otherwise the
         // decoder stalls on partial live-edge segments and shows corrupt
@@ -333,8 +344,14 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
         // until the viewer returns to 1×.
         const rate = speedRef.current;
         video.playbackRate = rate;
+        // Shaka restores playbackRate from defaultPlaybackRate on every
+        // manifest update (live playlists refresh every few seconds), so a
+        // manual speed has to live in both places or it snaps back to 1×.
+        video.defaultPlaybackRate = rate;
         instance.setPlaybackRate?.(rate);
         instance.configure?.("streaming.liveSync.enabled", rate === 1);
+        // Volume is a user preference and survives channel changes.
+        video.volume = readSavedVolume();
         video.play().catch(() => {
           // Autoplay with sound is blocked until the user interacts: retry
           // muted so the channel still starts instead of staying black.
@@ -375,15 +392,26 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     // iOS native video fullscreen fires these instead of fullscreenchange.
     const onNativeFullscreenStart = () => setIsFullscreen(true);
     const onNativeFullscreenEnd = () => setIsFullscreen(false);
+    // The icon follows the element, including the automatic mute that waits
+    // for autoplay.
+    const onVolumeChange = () => {
+      setIsMuted(video.muted || video.volume === 0);
+      setVolume(video.volume);
+    };
 
     video.addEventListener("play", onPlay);
     video.addEventListener("pause", onPause);
+    video.addEventListener("volumechange", onVolumeChange);
     video.addEventListener("webkitbeginfullscreen", onNativeFullscreenStart);
     video.addEventListener("webkitendfullscreen", onNativeFullscreenEnd);
+    // The attach already restored the saved volume, but this listener did
+    // not exist yet; a synthetic event brings the slider in sync.
+    video.dispatchEvent(new Event("volumechange"));
 
     return () => {
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
+      video.removeEventListener("volumechange", onVolumeChange);
       video.removeEventListener("webkitbeginfullscreen", onNativeFullscreenStart);
       video.removeEventListener("webkitendfullscreen", onNativeFullscreenEnd);
     };
@@ -417,10 +445,9 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   // playhead's distance to the seekable live edge adds the rest. Feeds
   // without PDT (DASH, VOD) simply never show the badge.
   useEffect(() => {
-    if (!isPlaying || hasError) {
-      setLiveDelay(null);
-      return;
-    }
+    // The badge is gated by isPlaying/hasError at render time, so the stale
+    // value can simply be left alone here.
+    if (!isPlaying || hasError) return;
     let cancelled = false;
     const tick = async () => {
       const video = videoRef.current;
@@ -436,6 +463,18 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
       } catch {
         /* seekable can throw while the source is swapping */
       }
+      // Seconds of playable media ahead of the playhead. seekable.end runs
+      // far ahead of the real buffer on live streams, so the buffer end is
+      // the only honest distance to the wall.
+      let bufferedAhead: number | null = null;
+      try {
+        const buffered = video.buffered;
+        if (buffered.length > 0) {
+          bufferedAhead = Math.max(0, buffered.end(buffered.length - 1) - video.currentTime);
+        }
+      } catch {
+        /* buffered can throw while the source is swapping */
+      }
       // PDT feeds get the true glass-to-glass delay; feeds without PDT fall
       // back to the playhead's distance behind the seekable live edge.
       const delay = edgeWall === null
@@ -446,14 +485,14 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
         return;
       }
       setLiveDelay(delay);
-      // A catch-up speed only exists to close the gap: once the playhead is
-      // back near the live edge, holding >1× would run it into the buffer
-      // wall, so the rate returns to 1× (and liveSync back on) by itself.
-      if (delay <= 5 && speedRef.current > 1) {
+      // A catch-up speed only exists to close the gap: the viewer wants the
+      // rate to brake while ~5s of downloaded media still remain ahead, so
+      // it returns to 1× (and liveSync back on) before touching the wall.
+      if (bufferedAhead !== null && bufferedAhead <= 5 && speedRef.current > 1) {
         speedRef.current = 1;
         setPlaybackRate(1);
-        saveSpeed(1);
         video.playbackRate = 1;
+        video.defaultPlaybackRate = 1;
         const player = playerRef.current;
         player?.setPlaybackRate?.(1);
         player?.configure?.("streaming.liveSync.enabled", true);
@@ -475,9 +514,11 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   const selectSpeed = useCallback((rate: number) => {
     speedRef.current = rate;
     setPlaybackRate(rate);
-    saveSpeed(rate);
     const video = videoRef.current;
-    if (video) video.playbackRate = rate;
+    if (video) {
+      video.playbackRate = rate;
+      video.defaultPlaybackRate = rate;
+    }
     const player = playerRef.current;
     player?.setPlaybackRate?.(rate);
     // Shaka's liveSync continuously rewrites playbackRate to hold its target
@@ -500,8 +541,27 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   const toggleMute = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
+    // Coming back from a full drop to zero restores a usable level, otherwise
+    // unmuting would leave the picture silent.
+    if (video.muted && video.volume === 0) {
+      video.volume = 0.5;
+      saveVolume(0.5);
+    }
     video.muted = !video.muted;
-    setIsMuted(video.muted);
+    setIsMuted(video.muted || video.volume === 0);
+  }, []);
+
+  const handleVolumeChange = useCallback((percent: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = Math.min(1, Math.max(0, percent / 100));
+    video.volume = next;
+    // Dragging all the way down is the same as muting; any move above zero
+    // also lifts a mute the browser applied for autoplay.
+    video.muted = next === 0;
+    setIsMuted(next === 0);
+    setVolume(next);
+    saveVolume(next);
   }, []);
 
   const toggleFullscreen = useCallback(() => {
@@ -545,6 +605,9 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     }
     setShowQualityMenu(false);
   }, []);
+
+  const volumePercent = Math.round(volume * 100);
+  const VolumeIcon = isMuted || volumePercent === 0 ? VolumeX : volumePercent < 50 ? Volume1 : Volume2;
 
   return (
     <div
@@ -637,9 +700,25 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
               onClick={toggleMute}
               className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/10"
               id="dash-toggle-mute"
+              aria-label={isMuted ? t.player.unmute : t.player.mute}
+              title={isMuted ? t.player.unmute : t.player.mute}
             >
-              {isMuted ? <VolumeX size={14} strokeWidth={3} /> : <Volume2 size={14} strokeWidth={3} />}
+              <VolumeIcon size={14} strokeWidth={3} />
             </button>
+
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={volumePercent}
+              onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              className="volume-slider ml-0.5"
+              style={{ "--volume-fill": `${volumePercent}%` } as CSSProperties}
+              id="dash-volume"
+              aria-label={t.player.volume}
+              title={`${t.player.volume}: ${volumePercent}%`}
+            />
 
             {isPlaying && (
               <div className="ml-1 sm:ml-2 flex items-center gap-1 sm:gap-1.5">
@@ -696,7 +775,7 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
                 </div>
               )}
             </div>
-            {liveDelay !== null && (
+            {liveDelay !== null && isPlaying && !hasError && (
               <span
                 className="text-[10px] sm:text-xs font-bold text-white/70 tabular-nums"
                 title={t.player.delay}
