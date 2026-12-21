@@ -7,6 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { fetchLiveEdgeWall } from "@/lib/live-edge";
 import FootballLoader from "@/components/ui/FootballLoader";
 import WarpGuide, { useWarpActive } from "@/components/ui/WarpGuide";
+import { togglePlayerFullscreen } from "./fullscreen";
 
 interface DashPlayerProps {
   url: string;
@@ -566,27 +567,11 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
 
   const toggleFullscreen = useCallback(() => {
     const container = containerRef.current;
-    const video = videoRef.current;
     if (!container) return;
-    const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
-    const fsElement = document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
-    if (fsElement) {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen();
-      } else {
-        doc.webkitExitFullscreen?.();
-      }
-      return;
-    }
-    // iPhone Safari has no element fullscreen API — the native video player
-    // owns it there, so hand the video over instead of calling a method that
-    // does not exist.
-    if (typeof container.requestFullscreen === "function") {
-      void container.requestFullscreen();
-      return;
-    }
-    const iosVideo = video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-    iosVideo?.webkitEnterFullscreen?.();
+    // Same shared chain as VideoPlayer: a refused element-fullscreen call
+    // used to return here without any fallback, which left iPhone (native
+    // video only) and Android WebViews with a dead button.
+    togglePlayerFullscreen(container, videoRef.current);
   }, []);
 
   const selectQuality = useCallback((track: DashVariantTrack | null) => {
@@ -616,6 +601,7 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
         isFullscreen ? "border-0 shadow-none" : "border-3 sm:border-4 border-white player-plate"
       }`}
       onMouseMove={() => setShowControls(true)}
+      onPointerDown={() => setShowControls(true)}
       onClick={togglePlay}
       id="dash-player"
     >

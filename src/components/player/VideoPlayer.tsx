@@ -9,6 +9,7 @@ import FootballLoader from "@/components/ui/FootballLoader";
 import WarpGuide, { useWarpActive } from "@/components/ui/WarpGuide";
 import IframePlayer from "./IframePlayer";
 import DashPlayer from "./DashPlayer";
+import { togglePlayerFullscreen } from "./fullscreen";
 import type { IframeChannelBridgeProps } from "./useIframeChannelBridge";
 
 interface HlsPlayerProps {
@@ -566,51 +567,11 @@ function HlsPlayer({
 
   const toggleFullscreen = () => {
     const container = containerRef.current;
-    const video = videoRef.current;
     if (!container) return;
-    const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
-    const fsElement = document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
-    if (fsElement) {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen();
-      } else {
-        doc.webkitExitFullscreen?.();
-      }
-      return;
-    }
-    // iPhone Safari has no element fullscreen API — the native video player
-    // owns it there, so hand the video over instead of calling a method that
-    // does not exist.
-    if (typeof container.requestFullscreen === "function") {
-      void container.requestFullscreen();
-      return;
-    }
-    if (!video) return;
-    const iosVideo = video as HTMLVideoElement & {
-      webkitEnterFullscreen?: () => void;
-      webkitDisplayingFullscreen?: boolean;
-    };
-    // Safari on iPhone exposes the native fullscreen entrypoint directly.
-    if (typeof iosVideo.webkitEnterFullscreen === "function") {
-      iosVideo.webkitEnterFullscreen();
-      return;
-    }
-    // Other iOS browsers (Chrome, Firefox — WKWebView) hide that API. The
-    // only remaining lever is dropping playsinline: iOS then hands playback
-    // to its native fullscreen player on the next play(). playsinline is
-    // restored when native fullscreen ends (or after a safety timeout).
-    const isIOS =
-      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (!isIOS) return;
-    video.removeAttribute("playsinline");
-    const restore = () => {
-      video.setAttribute("playsinline", "");
-      video.removeEventListener("webkitendfullscreen", restore);
-    };
-    video.addEventListener("webkitendfullscreen", restore);
-    setTimeout(restore, 30_000);
-    void video.play().catch(() => {});
+    // Shared chain: element API (with .catch — a refused call used to die
+    // silently here on Android WebViews), prefixed WebKit, then the native
+    // iPhone video player, then the playsinline hack. See ./fullscreen.ts.
+    togglePlayerFullscreen(container, videoRef.current);
   };
 
   const selectLevel = (index: number) => {
@@ -646,6 +607,7 @@ function HlsPlayer({
         borderlessFullscreen ? " player-four-video" : ""
       }`}
       onMouseMove={() => setShowControls(true)}
+      onPointerDown={() => setShowControls(true)}
       onClick={togglePlay}
       id="video-player"
     >
