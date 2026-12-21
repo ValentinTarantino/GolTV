@@ -40,10 +40,13 @@ export const revalidate = 0;
  * viewers open it within the same minute and each request used to rerun the
  * fixture lookup plus every provider resolution for that player mode. The
  * provider calls are already cached internally, but the assembly still cost
- * CPU per viewer. A few seconds of shared response collapses the burst;
- * `?refresh=1` (the player's retry button) always bypasses it.
+ * CPU per viewer. The cache key carries the player mode, so a 30s response
+ * can never attach the previous provider's channels after a switch;
+ * `?refresh=1` (the player's retry button) skips the *read* so a retry always
+ * gets a fresh resolve, but still writes the result back — one retry used to
+ * leave the cache cold for every other viewer.
  */
-const MATCH_RESPONSE_TTL_MS = 5_000;
+const MATCH_RESPONSE_TTL_MS = 30_000;
 const matchResponseCache = new Map<string, { expiresAt: number; response: Response }>();
 const MATCH_RESPONSE_CACHE_MAX = 500;
 
@@ -68,7 +71,11 @@ export async function GET(
   touchRequestPresence(request, matchId);
 
   const sp = new URL(request.url).searchParams;
-  const cacheEnabled = !process.env.JEST_WORKER_ID && sp.get("refresh") !== "1";
+  const cacheEnabled = !process.env.JEST_WORKER_ID;
+  // `?refresh=1` is the player's retry button: it skips the *read* so a retry
+  // always gets a fresh resolve, but the result is still written back — one
+  // retry used to leave the cache cold for every other viewer.
+  const bypassRead = sp.get("refresh") === "1";
   const cacheKey = [
     matchId,
     sp.get("player") ?? "",
@@ -77,7 +84,7 @@ export async function GET(
     sp.get("league") ?? "",
     sp.get("streamId") ?? "",
   ].join("|");
-  if (cacheEnabled) {
+  if (cacheEnabled && !bypassRead) {
     const hit = matchResponseCache.get(cacheKey);
     if (hit && Date.now() < hit.expiresAt) return hit.response.clone();
   }

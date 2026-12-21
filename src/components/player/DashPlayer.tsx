@@ -500,7 +500,12 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
       }
     };
     void tick();
-    const id = setInterval(() => void tick(), 3000);
+    // Every tick is a full playlist fetch (plus the variant one level down),
+    // and the relay's edge TTL on /api/hls is shorter than this interval — so
+    // a 3s tick was an origin round-trip on every single tick, per DASH viewer.
+    // 10s keeps the badge honest (it only moves a few seconds at a time) while
+    // cutting that traffic by two thirds.
+    const id = setInterval(() => void tick(), 10_000);
     return () => {
       cancelled = true;
       clearInterval(id);

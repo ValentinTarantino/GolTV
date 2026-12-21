@@ -255,15 +255,34 @@ function inferStatus(dateISO: string): "NS" | "1H" | "FT" {
 type MatchesPayload = { matches: Match[]; date: string };
 
 const MATCHES_CACHE_TTL_MS = 3_000;
+/**
+ * Stale-while-revalidate gap.
+ *
+ * A payload older than MATCHES_CACHE_TTL_MS is still served — never waited on
+ * — and at most one background recompute runs per gap. The home client polls
+ * every 15s while a match is live (60s idle, hidden tabs skip), so refreshing
+ * on the same cadence is invisible to viewers while the pipeline stops being a
+ * treadmill: the compute takes 1-5s against a 3s TTL, so the old "wait for the
+ * recompute" path kept a core busy continuously, even with zero traffic.
+ *
+ * The refresh is demand-driven (no timer), so an idle site costs nothing.
+ */
+const MATCHES_REFRESH_GAP_MS = 15_000;
 let matchesPayloadCache: { key: string; expiresAt: number; payload: MatchesPayload } | null = null;
 let matchesPayloadInflight: { key: string; promise: Promise<MatchesPayload> } | null = null;
+let matchesLastRefreshAt = 0;
 
-function matchesJson(payload: MatchesPayload): Response {
+function matchesJson(payload: MatchesPayload, cache: "hit" | "stale" | "wait" | "miss"): Response {
   return Response.json(payload, {
     headers: {
       "Cache-Control": "no-store, no-cache, must-revalidate, private",
       "Pragma": "no-cache",
       "Expires": "0",
+      // Observability only — nothing in the client reads it. Lets us confirm
+      // from curl or the platform logs whether a poll was served fresh (hit),
+      // served stale while a refresh ran behind it (stale), joined an in-flight
+      // compute (wait), or had to compute from scratch (miss).
+      "X-Matches-Cache": cache,
     },
   });
 }
@@ -283,20 +302,45 @@ export async function GET(request: NextRequest) {
 
   // The payload is identical for every viewer on a given date, but each
   // home poll used to rerun the whole pipeline (agendas + ESPN + dedup +
-  // probes). A busy match means dozens of polls per second; a 3s shared
-  // response plus in-flight dedup collapses them into one compute.
+  // probes). A busy match means dozens of polls per second; the shared
+  // response plus in-flight dedup collapses them into one compute, and the
+  // stale branch below keeps callers off that compute entirely.
   // Disabled under Jest: suites exercise the route with different mocked
   // agendas back to back and must never see a previous test's payload.
   const cacheEnabled = !process.env.JEST_WORKER_ID;
-  const cacheKey = validation.data.date ?? "";
+  const requestedDate = validation.data.date;
+  const cacheKey = requestedDate ?? "";
   const cached = matchesPayloadCache;
-  if (cacheEnabled && cached && cached.key === cacheKey && Date.now() < cached.expiresAt) {
-    return matchesJson(cached.payload);
+  const now = Date.now();
+  if (cacheEnabled && cached && cached.key === cacheKey) {
+    if (now < cached.expiresAt) return matchesJson(cached.payload, "hit");
+    // Stale: hand it back immediately instead of blocking on a recompute, and
+    // refresh behind it — one at a time, at most once per gap. Callers never
+    // wait on a payload we already have.
+    if (now - matchesLastRefreshAt >= MATCHES_REFRESH_GAP_MS && !matchesPayloadInflight) {
+      matchesLastRefreshAt = now;
+      void startMatchesCompute(requestedDate, cacheKey).catch(() => undefined);
+    }
+    return matchesJson(cached.payload, "stale");
   }
   if (cacheEnabled && matchesPayloadInflight?.key === cacheKey) {
-    return matchesJson(await matchesPayloadInflight.promise);
+    return matchesJson(await matchesPayloadInflight.promise, "wait");
   }
-  const promise = computeMatches(validation.data.date)
+  // Cold start, or a new date: there is nothing stale to serve, so the first
+  // caller still waits for the compute — exactly as before.
+  matchesLastRefreshAt = now;
+  return matchesJson(await startMatchesCompute(requestedDate, cacheKey), "miss");
+}
+
+/**
+ * Runs one compute and publishes it to the shared cache. Concurrent callers
+ * share the same promise, so N requests collapse into a single pipeline run.
+ */
+function startMatchesCompute(
+  requestedDate: string | undefined,
+  cacheKey: string
+): Promise<MatchesPayload> {
+  const promise = computeMatches(requestedDate)
     .then((payload) => {
       matchesPayloadCache = {
         key: cacheKey,
@@ -309,7 +353,7 @@ export async function GET(request: NextRequest) {
       if (matchesPayloadInflight?.promise === promise) matchesPayloadInflight = null;
     });
   matchesPayloadInflight = { key: cacheKey, promise };
-  return matchesJson(await promise);
+  return promise;
 }
 
 async function computeMatches(requestedDate: string | undefined): Promise<MatchesPayload> {
