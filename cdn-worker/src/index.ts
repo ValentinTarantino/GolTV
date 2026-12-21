@@ -29,7 +29,16 @@ const API_CACHE_RULES: { prefix: string; ttl: number }[] = [
   { prefix: "/api/tennis/matches", ttl: 4 },
   { prefix: "/api/combat/matches", ttl: 4 },
   { prefix: "/api/motor/matches", ttl: 4 },
-  { prefix: "/api/hls?", ttl: 2 }, // live playlists — "?" excludes /hls/seg
+  // Live playlists. The origin already shares one playlist body per channel
+  // for 4s (PLAYLIST_FRESH_TTL_MS in src/lib/hls-relay.ts) and declares
+  // `s-maxage=4`, i.e. it asks shared caches for exactly this window — an edge
+  // stricter than that throws away a body the origin would still serve, so
+  // every player poll (hls.js repolls every ~2-4s per viewer) became an origin
+  // fetch + upstream trip + parse + rewrite. Matching the origin's own 4s adds
+  // no staleness the origin did not already accept, and halves those fetches:
+  // one miss per window instead of one per window at half the length.
+  // "?" excludes /hls/seg — segments keep the origin's immutable headers.
+  { prefix: "/api/hls?", ttl: 4 },
   // LPF playlist relay: hls.js repolls every ~2-4s per viewer and this route
   // is NOT rewritten client-side by default — without edge caching it was the
   // dominant origin traffic (~300 req/s at peak). The route already serves a
