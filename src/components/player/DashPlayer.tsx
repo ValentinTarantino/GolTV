@@ -16,6 +16,11 @@ interface DashPlayerProps {
   clearKey?: { kid: string; key: string } | null;
   /** Multi-KID ClearKey table for streams that rotate several key IDs. */
   clearKeys?: Record<string, string> | null;
+  /**
+   * Asks the page to re-resolve the stream server-side (fresh vault token).
+   * Fired once per stream on fatal error, alongside the built-in retries.
+   */
+  onStreamRefresh?: () => void;
 }
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -82,7 +87,7 @@ function qualityLabel(track: DashVariantTrack): string {
  * requests and the ABR; every request goes through the site relay, which is
  * why the manifest URL is a same-origin `/api/canales/stream` reference.
  */
-export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlayerProps) {
+export default function DashPlayer({ url, title, clearKey, clearKeys, onStreamRefresh }: DashPlayerProps) {
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -115,6 +120,16 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
   // times before giving up and showing the error screen.
   const autoRetriesRef = useRef(0);
   const autoRetryKeyRef = useRef("");
+  // One server-side re-resolve per stream: if the vault rotated to a bad
+  // epoch or the CDN token died, the refresh swaps in a fresh manifest and
+  // the url change restarts this whole effect with a new retry budget.
+  const streamRefreshKeyRef = useRef("");
+  // Ref so the load effect always calls the latest callback without
+  // retriggering on every parent render.
+  const onStreamRefreshRef = useRef(onStreamRefresh);
+  useEffect(() => {
+    onStreamRefreshRef.current = onStreamRefresh;
+  }, [onStreamRefresh]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qualityTracks, setQualityTracks] = useState<DashVariantTrack[]>([]);
   const [autoQuality, setAutoQuality] = useState(true);
@@ -178,6 +193,7 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     if (autoRetryKeyRef.current !== streamKey) {
       autoRetryKeyRef.current = streamKey;
       autoRetriesRef.current = 0;
+      streamRefreshKeyRef.current = "";
       // Speed is per-source: a different channel/reproductor always starts
       // at 1× (retries of the same stream keep the viewer's rate).
       speedRef.current = 1;
@@ -187,6 +203,10 @@ export default function DashPlayer({ url, title, clearKey, clearKeys }: DashPlay
     const onFatal = () => {
       if (fatalHandled || cancelled) return;
       fatalHandled = true;
+      if (streamRefreshKeyRef.current !== streamKey) {
+        streamRefreshKeyRef.current = streamKey;
+        onStreamRefreshRef.current?.();
+      }
       if (autoRetriesRef.current < 3) {
         autoRetriesRef.current++;
         const delay = 1200 * autoRetriesRef.current;

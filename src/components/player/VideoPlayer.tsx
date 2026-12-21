@@ -865,14 +865,16 @@ interface VideoPlayerProps extends IframeChannelBridgeProps {
   clearKeys?: Record<string, string> | null;
   /** Starts on the light rendition so the first picture arrives right away. */
   preferFastStart?: boolean;
+  /** Re-resolves the stream server-side when the player hits a fatal error. */
+  onStreamRefresh?: () => void;
 }
 
-export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, clearKeys, preferFastStart }: VideoPlayerProps) {
+export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, clearKeys, preferFastStart, onStreamRefresh }: VideoPlayerProps) {
   if (kind === "iframe") {
     return <IframePlayer url={url} title={title} channel={channel} onChannels={onChannels} />;
   }
   if (kind === "dash") {
-    return <DashPlayer url={url} title={title} clearKey={clearKey ?? null} clearKeys={clearKeys ?? null} />;
+    return <DashPlayer url={url} title={title} clearKey={clearKey ?? null} clearKeys={clearKeys ?? null} onStreamRefresh={onStreamRefresh} />;
   }
   return (
     <HlsPlayer

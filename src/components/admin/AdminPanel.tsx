@@ -25,6 +25,34 @@ interface LiveViewer {
 // server-only and cannot be imported here).
 const SITE_SCOPE = "__site__";
 
+interface VaultHealthChannel {
+  entry: string;
+  slug: string | null;
+  servedUrl: string | null;
+  freshUrl: string | null;
+  rotated: boolean;
+  iframe: boolean;
+  clearKeys: number;
+  manifestStatus: number | null;
+  denyReason: string | null;
+  freshFailed: boolean;
+  lastRotationAt: number | null;
+  rotationIntervalMin: number | null;
+}
+
+interface VaultHealthResponse {
+  summary: {
+    total: number;
+    ok: number;
+    geoBlocked: number;
+    manifestFailing: number;
+    rotated: number;
+    freshFailed: number;
+  };
+  channels: VaultHealthChannel[];
+  generatedAt: number;
+}
+
 interface AdminPanelProps {
   /** When provided, renders a close button in the header (overlay usage). */
   onClose?: () => void;
@@ -46,6 +74,10 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
   // Wall clock for the "joined / last seen" counters. Reading Date.now() while
   // rendering is impure, so the value comes from state refreshed by a timer.
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [vaultHealth, setVaultHealth] = useState<VaultHealthResponse | null>(null);
+  const [vaultHealthAt, setVaultHealthAt] = useState(0);
+  const [vaultLoading, setVaultLoading] = useState(false);
 
   useEffect(() => {
     const tick = () => setNowMs(Date.now());
@@ -302,6 +334,52 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
     }
   };
 
+  const loadVaultHealth = async () => {
+    setVaultLoading(true);
+    try {
+      const res = await fetch("/api/admin/vault-health", { cache: "no-store" });
+      if (res.ok) {
+        setVaultHealth(await res.json());
+        setVaultHealthAt(Date.now());
+      }
+    } catch {
+      // transient — keep the last snapshot
+    } finally {
+      setVaultLoading(false);
+    }
+  };
+
+  const toggleVaultHealth = () => {
+    setVaultOpen((open) => {
+      const next = !open;
+      if (next && !vaultHealth) void loadVaultHealth();
+      return next;
+    });
+  };
+
+  const vaultStatus = (c: VaultHealthChannel): { label: string; cls: string } => {
+    if (c.freshFailed) return { label: "vault roto", cls: "text-red-400" };
+    if (c.iframe) return { label: "iframe", cls: "text-gray-400" };
+    if (c.manifestStatus === 200) return { label: "OK", cls: "text-green-400" };
+    if (c.denyReason === "wrong_country") return { label: "geo-block", cls: "text-yellow-400" };
+    if (c.manifestStatus !== null) return { label: `HTTP ${c.manifestStatus}`, cls: "text-red-400" };
+    return { label: "sin probe", cls: "text-gray-500" };
+  };
+
+  /** "hace 12m · ~cada 45m" plus a "por rotar" flag when the channel is overdue. */
+  const vaultRotationLabel = (c: VaultHealthChannel): string | null => {
+    if (c.lastRotationAt == null) return null;
+    const mins = Math.max(0, Math.round((vaultHealthAt - c.lastRotationAt) / 60_000));
+    const ago = mins < 60 ? `hace ${mins}m` : `hace ${Math.floor(mins / 60)}h ${mins % 60}m`;
+    const every =
+      c.rotationIntervalMin != null
+        ? `~cada ${c.rotationIntervalMin >= 60 ? `${Math.floor(c.rotationIntervalMin / 60)}h` : `${Math.round(c.rotationIntervalMin)}m`}`
+        : null;
+    const overdue =
+      c.rotationIntervalMin != null && mins > c.rotationIntervalMin * 1.5;
+    return `${ago}${every ? ` · ${every}` : ""}${overdue ? " · POR ROTAR" : ""}`;
+  };
+
   const handleLogin = async () => {
     try {
       const res = await fetch("/api/admin/login", {
@@ -379,7 +457,16 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
         </div>
 
         <div className="p-4 border-2 border-white bg-black mb-6">
-          <p className="text-white font-bold mb-4">Panel de administración</p>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-white font-bold">Panel de administración</p>
+            <button
+              type="button"
+              onClick={toggleVaultHealth}
+              className="px-3 py-1.5 text-[11px] font-bold uppercase bg-white/10 text-white border border-white/40 hover:bg-white/20"
+            >
+              Vault health {vaultOpen ? "▾" : "▸"}
+            </button>
+          </div>
           <p className="text-gray-400 text-sm mb-3">Las funciones de moderación están disponibles en el chat.</p>
           <p className="text-white text-sm">
             <span className="font-bold text-accent-primary">{onlineCount ?? "—"}</span>{" "}
@@ -548,6 +635,84 @@ export default function AdminPanel({ onClose, compact = false }: AdminPanelProps
           )}
         </div>
       </div>
+
+      {vaultOpen && (
+        <div className="fixed inset-0 z-[100] bg-black/80 flex items-start sm:items-center justify-center p-2 sm:p-4 pt-14 sm:pt-4">
+          <div className="w-full max-w-3xl max-h-[calc(100vh-4.5rem)] sm:max-h-[85vh] overflow-y-auto border-2 border-white bg-black p-3 sm:p-4">
+            <div className="flex items-center justify-between mb-3 gap-2">
+              <div className="min-w-0">
+                <h2 className="text-white font-bold text-sm sm:text-base">Vault health — Reproductor 0</h2>
+                <p className="text-gray-500 text-[10px] sm:text-xs">
+                  served = lo que ven los viewers · fresh = resolución del vault ahora · probe = manifest en vivo
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void loadVaultHealth()}
+                  disabled={vaultLoading}
+                  className="px-2.5 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-bold uppercase bg-white/10 text-white border border-white/40 hover:bg-white/20 disabled:opacity-50"
+                >
+                  {vaultLoading ? "…" : "Actualizar"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVaultOpen(false)}
+                  className="px-2.5 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-bold uppercase bg-red-600 text-white border border-white/40 hover:bg-red-700"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+
+            {vaultHealth && (
+              <p className="text-xs text-gray-400 mb-3 font-mono">
+                {vaultHealth.summary.ok}/{vaultHealth.summary.total} ok
+                {vaultHealth.summary.rotated > 0 && ` · ${vaultHealth.summary.rotated} rotando`}
+                {vaultHealth.summary.freshFailed > 0 && ` · ${vaultHealth.summary.freshFailed} vault roto`}
+                {vaultHealth.summary.geoBlocked > 0 && ` · ${vaultHealth.summary.geoBlocked} geo-block`}
+                {vaultHealth.summary.manifestFailing > 0 && ` · ${vaultHealth.summary.manifestFailing} manifest caído`}
+              </p>
+            )}
+
+            {!vaultHealth ? (
+              <p className="text-gray-400 text-sm">{vaultLoading ? "Cargando…" : "Sin datos"}</p>
+            ) : (
+              <div className="space-y-1.5">
+                {vaultHealth.channels.map((c) => {
+                  const st = vaultStatus(c);
+                  const rot = vaultRotationLabel(c);
+                  const host = (c.servedUrl ?? c.freshUrl ?? "").replace(/^https?:\/\//, "").split("/")[0];
+                  return (
+                    <div key={c.entry} className="border border-white/20 px-2.5 py-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-white text-xs sm:text-sm font-bold">{c.slug ?? c.entry}</span>
+                        <span className={`text-[10px] sm:text-[11px] font-bold uppercase shrink-0 ${st.cls}`}>{st.label}</span>
+                      </div>
+                      <div className="text-[10px] text-gray-500 font-mono truncate mt-0.5" title={c.servedUrl ?? ""}>
+                        {host || "—"}
+                        {c.clearKeys > 0 && ` · ${c.clearKeys} keys`}
+                        {c.rotated && " · token rotó"}
+                        {c.denyReason && ` · ${c.denyReason}`}
+                      </div>
+                      {rot && (
+                        <div className={`text-[10px] font-mono mt-0.5 ${rot.includes("POR ROTAR") ? "text-yellow-400" : "text-gray-500"}`}>
+                          {rot}
+                        </div>
+                      )}
+                      {c.rotated && c.freshUrl && (
+                        <div className="text-[10px] text-yellow-500/80 font-mono truncate mt-0.5" title={c.freshUrl}>
+                          fresh → {c.freshUrl.replace(/^https?:\/\//, "").slice(0, 90)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

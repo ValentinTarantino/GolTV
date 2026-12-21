@@ -113,6 +113,27 @@ function WatchPageInner({
     return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
   }, [matchId, searchParams, playerMode, retryAttempt]);
 
+  // Player-zero streams can die mid-watch when the vault rotates to a bad
+  // epoch or a CDN token expires: the player asks for this on fatal error
+  // and we re-resolve the lineup with ?refresh=1, which bypasses the vault
+  // cache so a fresh manifest/key set can reach the player in seconds.
+  const refreshActiveChannel = () => {
+    const sp = new URLSearchParams(searchParams.toString());
+    sp.set("player", playerMode);
+    sp.set("refresh", "1");
+    fetch(`/api/matches/${matchId}?${sp.toString()}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const channels: Channel[] | undefined = data?.match?.channels;
+        if (!channels?.length) return;
+        setMatch((prev) => (prev ? { ...prev, channels } : prev));
+        setActiveChannel((prev) =>
+          prev ? channels.find((c) => c.id === prev.id) ?? prev : prev
+        );
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (!isLoading) {
       if (match) {
@@ -289,6 +310,7 @@ function WatchPageInner({
                 channel={activeChannel}
                 clearKey={activeChannel.clearKey}
                 clearKeys={activeChannel.clearKeys}
+                onStreamRefresh={playerMode === "0" ? refreshActiveChannel : undefined}
                 borderlessFullscreen={false}
               />
             ) : (

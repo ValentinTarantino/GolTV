@@ -107,14 +107,16 @@ function clearKeysBase64Url(pairs: Record<string, string>): Record<string, strin
 }
 
 /** Resolves every wanted entry to a playable Channel. */
-export async function findPlayerZeroChannels(): Promise<Channel[]> {
+export async function findPlayerZeroChannels(opts?: {
+  fresh?: boolean;
+}): Promise<Channel[]> {
   const wanted = wantedEntries();
 
   const resolved = await Promise.all(
     wanted.map(async (entry): Promise<Channel | null> => {
       const slug = vaultSlugFor(entry);
       if (!slug) return null;
-      const channel = await resolveGeneradorChannel(slug).catch(() => null);
+      const channel = await resolveGeneradorChannel(slug, { fresh: opts?.fresh }).catch(() => null);
       if (!channel) return null;
 
       // Vault payloads that are iframe wrappers play framed: their embed
@@ -162,4 +164,156 @@ export async function findPlayerZeroChannels(): Promise<Channel[]> {
   );
 
   return resolved.filter((channel): channel is Channel => channel !== null);
+}
+
+export interface PlayerZeroHealth {
+  entry: string;
+  slug: string | null;
+  /** What the normal (cached) path serves viewers right now. */
+  servedUrl: string | null;
+  /** What a fresh vault resolve returns right now. */
+  freshUrl: string | null;
+  /** freshUrl differs from servedUrl → the vault rotated the token. */
+  rotated: boolean;
+  iframe: boolean;
+  clearKeys: number;
+  /** HTTP status of a HEAD probe against the served manifest. */
+  manifestStatus: number | null;
+  /** CDN deny hint (e.g. `wrong_country`) when the probe is rejected. */
+  denyReason: string | null;
+  /** `fresh` resolution failed outright — vault payload broken/missing. */
+  freshFailed: boolean;
+  /** Epoch ms of the channel's last vault commit, when known. */
+  lastRotationAt: number | null;
+  /** Median minutes between that channel's vault commits. */
+  rotationIntervalMin: number | null;
+}
+
+interface VaultRotationInfo {
+  lastAt: number;
+  intervalMin: number | null;
+}
+
+const VAULT_COMMITS_URL =
+  "https://api.github.com/repos/el20chinitdt/Encrypt-HTML-AES---256/commits?per_page=100";
+let rotationCache: { at: number; map: Map<string, VaultRotationInfo> } | null = null;
+
+const normSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The vault bot commits `vault: update <SLUG> [hw-signed-v7]` every few
+ * minutes per channel. Reading the recent commit log gives the real rotation
+ * cadence per channel — last update and median interval — instead of guessing.
+ */
+async function vaultRotationMap(): Promise<Map<string, VaultRotationInfo>> {
+  if (rotationCache && Date.now() - rotationCache.at < 60_000) return rotationCache.map;
+  try {
+    const res = await fetch(VAULT_COMMITS_URL, {
+      headers: { "User-Agent": "goltv-libre", Accept: "application/vnd.github+json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return rotationCache?.map ?? new Map();
+    const commits = (await res.json()) as {
+      commit: { message: string; committer: { date: string } };
+    }[];
+    const bySlug = new Map<string, number[]>();
+    for (const c of commits) {
+      const m = /vault:\s*update\s+(.+?)(?:\s*\[|\s*$)/i.exec(c.commit.message);
+      if (!m) continue;
+      const t = Date.parse(c.commit.committer.date);
+      if (Number.isNaN(t)) continue;
+      const slug = normSlug(m[1]);
+      const list = bySlug.get(slug) ?? [];
+      list.push(t);
+      bySlug.set(slug, list);
+    }
+    const map = new Map<string, VaultRotationInfo>();
+    for (const [slug, times] of bySlug) {
+      times.sort((a, b) => b - a);
+      const gaps = times
+        .slice(0, -1)
+        .map((t, i) => t - times[i + 1])
+        .filter((d) => d > 0 && d < 60 * 60 * 1000)
+        .sort((a, b) => a - b);
+      map.set(slug, {
+        lastAt: times[0],
+        intervalMin: gaps.length ? gaps[Math.floor(gaps.length / 2)] / 60_000 : null,
+      });
+    }
+    rotationCache = { at: Date.now(), map };
+    return map;
+  } catch {
+    return rotationCache?.map ?? new Map();
+  }
+}
+
+async function probeManifest(url: string | null): Promise<{
+  status: number | null;
+  denyReason: string | null;
+}> {
+  if (!url) return { status: null, denyReason: null };
+  try {
+    const res = await fetch(url, {
+      method: "HEAD",
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 405 || res.status === 501) {
+      const get = await fetch(url, {
+        headers: { Range: "bytes=0-0" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      return { status: get.status, denyReason: get.headers.get("x-deny-reason") };
+    }
+    return { status: res.status, denyReason: res.headers.get("x-deny-reason") };
+  } catch {
+    return { status: null, denyReason: null };
+  }
+}
+
+/**
+ * Admin health check: resolves every wanted entry twice — once through the
+ * normal cache path (what viewers get) and once fresh against the vault —
+ * then probes the served manifest. `rotated` flags channels mid token
+ * rotation; `freshFailed` flags vault payloads currently broken.
+ */
+export async function inspectPlayerZeroChannels(): Promise<PlayerZeroHealth[]> {
+  const wanted = wantedEntries();
+  const rotations = await vaultRotationMap();
+  return Promise.all(
+    wanted.map(async (entry) => {
+      const slug = vaultSlugFor(entry);
+      if (!slug) {
+        return {
+          entry, slug: null, servedUrl: null, freshUrl: null, rotated: false,
+          iframe: false, clearKeys: 0, manifestStatus: null, denyReason: null,
+          freshFailed: true, lastRotationAt: null, rotationIntervalMin: null,
+        };
+      }
+      const [served, fresh] = await Promise.all([
+        resolveGeneradorChannel(slug).catch(() => null),
+        resolveGeneradorChannel(slug, { fresh: true }).catch(() => null),
+      ]);
+      const servedUrl = served?.manifestUri || served?.iframeUrl || null;
+      const freshUrl = fresh?.manifestUri || fresh?.iframeUrl || null;
+      const { status, denyReason } = await probeManifest(served?.manifestUri ?? null);
+      const rot = rotations.get(normSlug(slug));
+      return {
+        entry,
+        slug,
+        servedUrl,
+        freshUrl,
+        rotated: !!servedUrl && !!freshUrl && servedUrl !== freshUrl,
+        iframe: !served?.manifestUri && !!served?.iframeUrl,
+        clearKeys: served ? Object.keys(served.clearKeys ?? {}).length : 0,
+        manifestStatus: status,
+        denyReason,
+        freshFailed: !fresh,
+        lastRotationAt: rot?.lastAt ?? null,
+        rotationIntervalMin: rot?.intervalMin ?? null,
+      };
+    })
+  );
 }

@@ -167,7 +167,10 @@ async function computeMatch(
   // Player 0: the blog's sports channels, independent of the fixture — they
   // are live TV signals, not per-match streams, so no team lookup applies.
   if (playerMode === "0") {
-    const channels = await findPlayerZeroChannels();
+    // ?refresh=1 (player retry) also bypasses the vault's 10-minute resolve
+    // cache, so a dead stream token gets re-minted instead of replayed.
+    const fresh = new URL(request.url).searchParams.get("refresh") === "1";
+    const channels = await findPlayerZeroChannels({ fresh });
     const leagueId = getLeagueIdByName(leagueName);
     const syntheticMatch: Match = {
       id: id || 0,

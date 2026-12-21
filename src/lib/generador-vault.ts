@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { webcrypto } from "node:crypto";
+import { getDb } from "./mongo";
 
 /**
  * Client for the "Encrypt-HTML-AES---256" vault that powers
@@ -197,19 +198,101 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const cache = new Map<string, { at: number; value: GeneradorChannel }>();
 
 /**
+ * In-flight resolves shared across concurrent callers. Without this, every
+ * viewer opening the site while the 10-minute cache is cold launches its own
+ * copy of the full decrypt chain — 12 channels × (GitHub fetches + PBKDF2
+ * 150k iterations + quad AES) per request — which is what pegged the
+ * Northflank CPU when a match link went out.
+ */
+const inflight = new Map<string, Promise<GeneradorChannel | null>>();
+
+// Last-good resolutions mirrored to Mongo so a deploy/restart (which wipes
+// the in-memory map) does not drop channels while the vault ships a broken
+// stub epoch — the exact failure that made ESPN vanish from the lineup.
+const VAULT_CACHE_COLLECTION = "vault_channel_cache";
+
+interface VaultCacheDoc {
+  _id: string;
+  value: GeneradorChannel;
+  at: number;
+}
+
+async function loadPersistedChannel(key: string): Promise<GeneradorChannel | null> {
+  try {
+    const db = await getDb();
+    if (!db) return null;
+    const doc = await db.collection<VaultCacheDoc>(VAULT_CACHE_COLLECTION).findOne({ _id: key });
+    // Stream tokens inside the manifest expire; past ~24h the entry is
+    // deader than "unlisted" — let the channel drop instead of listing a
+    // guaranteed-broken stream.
+    if (!doc || Date.now() - doc.at > 24 * 60 * 60 * 1000) return null;
+    return doc.value;
+  } catch {
+    return null;
+  }
+}
+
+function persistChannel(key: string, value: GeneradorChannel): void {
+  void getDb()
+    .then((db) =>
+      db
+        ?.collection<VaultCacheDoc>(VAULT_CACHE_COLLECTION)
+        .updateOne({ _id: key }, { $set: { value, at: Date.now() } }, { upsert: true })
+    )
+    .catch(() => {});
+}
+
+/**
  * Resolves a vault slug (e.g. `ESPN-PREMIUM`) to its live HLS manifest and
  * ClearKey set. Returns null when the slug does not exist or decryption
  * fails — callers treat that as "channel unavailable".
  */
-export async function resolveGeneradorChannel(slug: string): Promise<GeneradorChannel | null> {
+export function resolveGeneradorChannel(
+  slug: string,
+  opts?: { fresh?: boolean }
+): Promise<GeneradorChannel | null> {
   const key = slug.trim();
-  if (!key) return null;
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  if (!key) return Promise.resolve(null);
+  if (!opts?.fresh) {
+    const hit = cache.get(key);
+    // `fresh` skips the TTL read so a dead stream token can be re-minted on
+    // demand (player auto-retry) instead of waiting out the 10-minute cache.
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return Promise.resolve(hit.value);
+  }
+  // Concurrent misses share one resolve: the second viewer waits on the same
+  // promise instead of duplicating the fetch + PBKDF2 + AES work.
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  const promise = resolveGeneradorChannelUncached(key).finally(() => {
+    inflight.delete(key);
+  });
+  inflight.set(key, promise);
+  return promise;
+}
+
+async function resolveGeneradorChannelUncached(key: string): Promise<GeneradorChannel | null> {
   // The vault rotates payloads per epoch and some slugs ship broken stubs
   // for a while: when a fresh resolve fails, keep serving the last good
-  // channel instead of dropping it from the lineup.
-  const stale = hit?.value ?? null;
+  // channel instead of dropping it from the lineup. The in-memory copy
+  // covers hot reloads; the Mongo copy covers restarts/deploys.
+  const hit = cache.get(key);
+  let stale = hit?.value ?? null;
+  let staleLoaded = hit?.value != null;
+  const getStale = async (): Promise<GeneradorChannel | null> => {
+    if (!staleLoaded) {
+      staleLoaded = true;
+      stale = stale ?? (await loadPersistedChannel(key));
+      // Deliberately NOT written into the memory cache: a persisted entry
+      // may hold an expired stream token, and caching it would suppress
+      // vault retries for the whole TTL. Every request keeps trying fresh.
+    }
+    return stale;
+  };
+  const remember = (value: GeneradorChannel): GeneradorChannel => {
+    cache.set(key, { at: Date.now(), value });
+    persistChannel(key, value);
+    return value;
+  };
 
   try {
     // The payload blob is epoch-scoped: the client asks with the current
@@ -217,7 +300,7 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     const cb = Math.floor(Date.now() / 60000);
     const vBuf = await fetchBuf(`${VAULT_BASE}/v/${key}.bin?t=${cb}`);
     const dv = new DataView(vBuf.buffer, vBuf.byteOffset, vBuf.byteLength);
-    if (dv.getUint32(0) !== 0x56364750 || vBuf[4] !== 6) return stale;
+    if (dv.getUint32(0) !== 0x56364750 || vBuf[4] !== 6) return getStale();
     const ep = dv.getUint32(5);
     const ex = dv.getFloat64(9);
     const ml = dv.getUint32(17);
@@ -229,7 +312,7 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
 
     const kBuf = await fetchBuf(`${VAULT_BASE}/k/${meta.kt}.bin?t=${ep}`);
     const kdv = new DataView(kBuf.buffer, kBuf.byteOffset, kBuf.byteLength);
-    if (kdv.getUint32(0) !== 0x56364b59 || kBuf[4] !== 6 || kdv.getUint32(5) !== ep) return stale;
+    if (kdv.getUint32(0) !== 0x56364b59 || kBuf[4] !== 6 || kdv.getUint32(5) !== ep) return getStale();
     const kIv = kBuf.subarray(9, 21);
     const kCt = kBuf.subarray(21);
     const kk = await subtle.importKey("raw", gpuKey, "AES-GCM", false, ["decrypt"]);
@@ -246,7 +329,7 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     } else if (ko.ek) {
       masterKey = await subtle.importKey("raw", b64uToU8(ko.ek), "HKDF", false, ["deriveKey"]);
     }
-    if (!masterKey) return stale;
+    if (!masterKey) return getStale();
 
     const pt = await quadDecrypt(masterKey, meta, ct, `V6|${ep}|${ex}|${key}`);
     const pa = pt[0];
@@ -257,13 +340,12 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
 
     const parsed = parsePlayerHtml(html);
     if (parsed) {
-      cache.set(key, { at: Date.now(), value: parsed });
-      return parsed;
+      return remember(parsed);
     }
     // Newer payloads ship an "AdBlock" wrapper whose only content is an
     // iframe to an external embed player instead of the inline Shaka doc.
     const iframeUrl = firstIframeSrc(html);
-    if (!iframeUrl) return stale;
+    if (!iframeUrl) return getStale();
 
     // The retired Automatizador-de-Tokens frames wrap their channel config
     // in a key derived from the top-level ancestor origin, and the publisher
@@ -272,12 +354,11 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     if (iframeUrl.includes("Automatizador-de-Tokens")) {
       const direct = await resolveAutomatizadorEmbed(iframeUrl).catch(() => null);
       if (direct) {
-        cache.set(key, { at: Date.now(), value: direct });
-        return direct;
+        return remember(direct);
       }
       // Still unresolvable, and the frame cannot play on our origin either:
       // keep the channel out of the lineup rather than list a dead entry.
-      return stale;
+      return getStale();
     }
 
     // Try to unwrap the embed chain into a direct HLS playlist so the
@@ -285,14 +366,12 @@ export async function resolveGeneradorChannel(slug: string): Promise<GeneradorCh
     const hls = await resolveEmbedHls(iframeUrl).catch(() => null);
     if (hls) {
       const direct: GeneradorChannel = { manifestUri: hls, clearKeys: {} };
-      cache.set(key, { at: Date.now(), value: direct });
-      return direct;
+      return remember(direct);
     }
     const embedded: GeneradorChannel = { manifestUri: "", clearKeys: {}, iframeUrl };
-    cache.set(key, { at: Date.now(), value: embedded });
-    return embedded;
+    return remember(embedded);
   } catch {
-    return stale;
+    return getStale();
   }
 }
 
