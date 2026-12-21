@@ -448,6 +448,7 @@ function ChatSession({ matchId }: ChatBoxProps) {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error === "Rate limited" ? t.chat.rateLimit
+          : data.error === "No links allowed" ? t.chat.noLinks
           : res.status === 503 ? t.chat.storageUnavailable : t.chat.sendError);
         setInput(text);
       } else {

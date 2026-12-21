@@ -23,6 +23,18 @@ export interface ChatMessage {
 const MAX_MESSAGES_PER_MATCH = 200;
 const MAX_DELETED_IDS = 200;
 const RATE_LIMIT_MS = 3000;
+
+/**
+ * Chat is text-only: URLs with or without protocol, bare domains and IPv4
+ * literals are rejected so nobody can drop stream-site links ("tribuna.lol",
+ * "canalesenvivodeargentina.blogspot.com/…") into the room. Keep in sync with
+ * the /ingest check in chat-worker/src/chat-room.ts.
+ */
+const LINK_RE = /(?:https?:\/\/|www\.|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b)/i;
+
+export function containsChatLink(text: string): boolean {
+  return LINK_RE.test(text);
+}
 const CHAT_RATE_LIMIT_KEY = "chat:ratelimit";
 const CHAT_MESSAGES_KEY = "chat:messages";
 const CHAT_DELETED_KEY = "chat:deleted";
@@ -378,6 +390,7 @@ export async function addChatMessage(
 
   const validText = validateMessage(text);
   if (!validText) return { ok: false, error: "Invalid message" };
+  if (containsChatLink(validText)) return { ok: false, error: "No links allowed" };
 
   if ((colors.nickColor !== undefined && !isChatPaletteColor(colors.nickColor))
     || (colors.textColor !== undefined && !isChatPaletteColor(colors.textColor))) {

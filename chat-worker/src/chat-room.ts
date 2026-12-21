@@ -69,6 +69,11 @@ interface ChatMessage {
 const NICK_RE = /^[a-zA-Z0-9 _-]{1,20}$/;
 const PALETTE_RE = /^#[0-9a-fA-F]{6}$/;
 
+// Chat is text-only: reject URLs (with or without protocol), bare domains
+// and IPv4 literals. Keep in sync with LINK_RE in src/lib/chat.ts — the DO
+// re-validates because ingest traffic crosses a trust boundary.
+const LINK_RE = /(?:https?:\/\/|www\.|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b)/i;
+
 // Keep in sync with CHAT_COLOR_OPTIONS in src/lib/chat-colors.ts — the DO
 // re-validates because the ingest endpoint is secret-guarded but the data
 // still crosses a trust boundary.
@@ -227,6 +232,9 @@ export class ChatRoom {
       if (!NICK_RE.test(nick)) return Response.json({ error: "Invalid nick" }, { status: 400 });
       if (!text || text.length > MAX_TEXT_LEN) {
         return Response.json({ error: "Invalid message" }, { status: 400 });
+      }
+      if (LINK_RE.test(text)) {
+        return Response.json({ error: "No links allowed" }, { status: 400 });
       }
 
       // The quote is resolved from stored rows — the client only sends an id.

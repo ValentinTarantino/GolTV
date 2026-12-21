@@ -667,6 +667,7 @@ export const dictionaries = {
       loadError: "No se pudo cargar el chat. Revisá tu conexión e intentá de nuevo.",
       sendError: "No se pudo enviar el mensaje. Revisá tu conexión e intentá de nuevo.",
       rateLimit: "Esperá unos segundos antes de enviar otro mensaje.",
+      noLinks: "Los links no están permitidos en el chat.",
     },
     search: {
       placeholder: "Buscar equipo...",
@@ -1202,6 +1203,7 @@ export const dictionaries = {
       loadError: "Could not load chat. Check your connection and try again.",
       sendError: "Could not send the message. Check your connection and try again.",
       rateLimit: "Wait a few seconds before sending another message.",
+      noLinks: "Links are not allowed in chat.",
     },
     search: {
       placeholder: "Search team...",
@@ -1415,6 +1417,7 @@ export const dictionaries = {
       loadError: "Não foi possível carregar o chat. Verifique sua conexão e tente novamente.",
       sendError: "Não foi possível enviar a mensagem. Verifique sua conexão e tente novamente.",
       rateLimit: "Aguarde alguns segundos antes de enviar outra mensagem.",
+      noLinks: "Links não são permitidos no chat.",
     },
     search: {
       placeholder: "Buscar time...",
