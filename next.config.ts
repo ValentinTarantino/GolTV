@@ -24,6 +24,9 @@ const cdnOrigin = assetPrefix ?? "";
 const nextConfig: NextConfig = {
   output: "standalone",
   assetPrefix,
+  // Type checking runs in CI/local (`tsc --noEmit`) — skipping it in `next
+  // build` keeps Vercel's 8GB build machine from OOM-ing during typecheck.
+  typescript: { ignoreBuildErrors: true },
   // sharp is a native binary (badge optimizer) and mongodb manages its own
   // connection pool — both must stay external so edge bundles don't inline
   // platform-specific code. On Workers they degrade gracefully at runtime.
