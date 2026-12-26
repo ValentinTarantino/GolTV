@@ -67,3 +67,6 @@ r2-cors.json
 /cypress/screenshots/
 /cypress/videos/
 /cypress/downloads/
+
+.vercel
+.env*

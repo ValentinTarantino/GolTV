@@ -72,6 +72,31 @@ function passthrough(upstream: Response, extraHeaders?: Record<string, string>):
   });
 }
 
+// The Cache API does not expire entries on its own — Cache-Control is not a
+// TTL here. We stamp each stored response and treat it as expired once it is
+// older than the rule's window.
+const CACHED_AT_HEADER = "x-goltv-cdn-cached-at";
+
+async function cacheMatch(key: Request, ttl: number): Promise<Response | null> {
+  const hit = await caches.default.match(key);
+  if (!hit) return null;
+  const storedAt = Number(hit.headers.get(CACHED_AT_HEADER));
+  if (!Number.isFinite(storedAt) || Date.now() - storedAt > ttl * 1000) {
+    return null;
+  }
+  const headers = new Headers(hit.headers);
+  headers.delete(CACHED_AT_HEADER);
+  return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
+}
+
+function cacheStore(key: Request, response: Response): void {
+  if (response.headers.has("set-cookie")) return;
+  const toCache = response.clone();
+  toCache.headers.set(CACHED_AT_HEADER, String(Date.now()));
+  // Failures must never break the response path.
+  caches.default.put(key, toCache).catch(() => {});
+}
+
 export default {
   async fetch(request: Request, env: { ORIGIN?: string }): Promise<Response> {
     if (request.method === "OPTIONS") {
@@ -82,6 +107,9 @@ export default {
     const isStatic = url.pathname.startsWith("/_next/static/");
     const isImage = url.pathname === "/_next/image";
     const ttl = apiTtl(url.pathname + url.search);
+    // Content-hashed build assets and /_next/image output are safe to keep in
+    // the edge cache far longer than the short-lived API JSON.
+    const cacheTtl = ttl ?? (isStatic ? 60 * 60 * 24 * 30 : isImage ? 60 * 60 * 24 : null);
 
     const allowed =
       request.method === "GET" || request.method === "HEAD"
@@ -93,6 +121,13 @@ export default {
         status: 404,
         headers: { ...CORS_HEADERS, "Content-Type": "text/plain" },
       });
+    }
+
+    // Only GET responses are cached; HEAD passes through untouched.
+    const cacheKey = request.method === "GET" ? new Request(url.toString()) : null;
+    if (cacheKey && cacheTtl !== null) {
+      const hit = await cacheMatch(cacheKey, cacheTtl);
+      if (hit) return hit;
     }
 
     const origin = (env.ORIGIN ?? DEFAULT_ORIGIN).replace(/\/+$/, "");
@@ -122,21 +157,27 @@ export default {
     if (ttl !== null) {
       // JSON APIs get a short shared-cache window; identical polls across
       // viewers collapse into a single origin hit per TTL.
-      return passthrough(upstream, {
-        "Cache-Control": `public, max-age=${ttl}`,
+      const res = passthrough(upstream, {
+        "Cache-Control": `public, max-age=${ttl}, s-maxage=${ttl}`,
       });
+      if (cacheKey) cacheStore(cacheKey, res);
+      return res;
     }
 
     if (isImage) {
       // /_next/image output is deterministic per query string but upstream
       // badge images can change, so it gets a daily TTL instead of immutable.
-      return passthrough(upstream, {
+      const res = passthrough(upstream, {
         "Cache-Control": "public, max-age=86400",
       });
+      if (cacheKey) cacheStore(cacheKey, res);
+      return res;
     }
 
     // /_next/static files are content-hashed and Next already marks them
     // `immutable` — the edge cache keeps them effectively forever.
-    return passthrough(upstream);
+    const res = passthrough(upstream);
+    if (cacheKey) cacheStore(cacheKey, res);
+    return res;
   },
 };
