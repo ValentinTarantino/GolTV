@@ -1,0 +1,8 @@
+# GolTV - Fútbol en vivo gratis
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /watch/
+Disallow: /sixseven
+
+Sitemap: https://goltv.stream/sitemap.xml

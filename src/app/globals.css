@@ -1,0 +1,638 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg-primary: #000000;
+  --color-bg-secondary: #000000;
+  --color-bg-card: #000000;
+  --color-bg-card-hover: #111111;
+  --color-bg-elevated: #000000;
+  
+  --color-border-subtle: #ffffff;
+  --color-border-default: #ffffff;
+  --color-border-accent: #c0df00;
+  
+  --color-text-primary: #ffffff;
+  --color-text-secondary: #e0e0e0;
+  --color-text-muted: #888888;
+  
+  --color-accent-primary: #c0df00;
+  --color-accent-secondary: #ff00e6;
+  --color-accent-tertiary: #00f0ff;
+  --color-accent-red: #ff3333;
+  --color-accent-gold: #ffaa00;
+
+  --shadow-brutal: 6px 6px 0px 0px var(--color-accent-primary);
+  --shadow-brutal-sm: 4px 4px 0px 0px var(--color-accent-secondary);
+  --shadow-brutal-white: 4px 4px 0px 0px #ffffff;
+  --shadow-brutal-white-lg: 5px 5px 0px 0px #ffffff;
+  --shadow-brutal-hover: 8px 8px 0px 0px var(--color-accent-primary);
+  --shadow-badge: 2px 2px 0px 0px #ffffff;
+  --shadow-btn: 3px 3px 0px 0px #ffffff;
+  --shadow-btn-hover: 3px 3px 0px 0px var(--color-accent-tertiary);
+  --shadow-btn-primary-hover: 5px 5px 0px 0px #ffffff;
+  
+  --font-sans: "Space Grotesk", system-ui, sans-serif;
+  /* Fixture team names: condensed, uppercase, one line per club. */
+  --font-team: var(--font-barlow-condensed), "Space Grotesk", system-ui, sans-serif;
+  
+  --animate-slide-up: slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  --animate-fade-in: fade-in 0.2s ease-out forwards;
+  --animate-pulse-live: pulse-live 2s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.5s ease-in-out infinite;
+  --animate-glow-blue: glow-pulse-blue 3s ease-in-out infinite;
+  --animate-border-glow: border-glow 2s ease-in-out infinite;
+  --animate-marquee: marquee 260s linear infinite;
+  --animate-ball-spin: ball-spin 6s linear infinite;
+
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pulse-live {
+    0%, 100% { opacity: 1; box-shadow: 0 0 8px var(--color-accent-red); }
+    50% { opacity: 0.7; box-shadow: 0 0 16px var(--color-accent-red); }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes glow-pulse-blue {
+    0%, 100% { box-shadow: 0 0 12px rgba(59, 130, 246, 0.2); }
+    50% { box-shadow: 0 0 24px rgba(59, 130, 246, 0.4); }
+  }
+  @keyframes border-glow {
+    0%, 100% { border-color: rgba(59, 130, 246, 0.2); }
+    50% { border-color: rgba(59, 130, 246, 0.5); }
+  }
+  @keyframes marquee {
+    0% { transform: translateX(0%); }
+    100% { transform: translateX(-50%); }
+  }
+  @keyframes bounce-ball {
+    0%, 100% { transform: translateY(0px) scale(1); }
+    50% { transform: translateY(-18px) scale(1.05); }
+  }
+  @keyframes shadow-pulse {
+    0%, 100% { opacity: 0.6; transform: scaleX(1); }
+    50% { opacity: 0.3; transform: scaleX(0.5); }
+  }
+  @keyframes ball-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes swing {
+    0%, 100% { transform: rotate(-9deg); }
+    50% { transform: rotate(9deg); }
+  }
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  
+  html {
+    color-scheme: dark;
+  }
+  
+  body {
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    position: relative;
+    /* clip (not hidden): overflow:hidden on body makes it the scroll container
+       and silently breaks position:sticky descendants like the navbar. */
+    overflow-x: hidden;
+    overflow-x: clip;
+    /* The collapsing navbar ticker changes layout height on scroll; without
+       this the browser's scroll anchoring fights the collapse and the ticker
+       oscillates forever on mobile. */
+    overflow-anchor: none;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      #0a0a0a,
+      #0a0a0a 120px,
+      #101010 120px,
+      #101010 240px
+    );
+    background-position: 0 0;
+    background-attachment: scroll;
+  }
+
+  @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+    body {
+      background-position: 0 var(--desktop-background-offset, 0px);
+    }
+  }
+  
+  ::selection {
+    background: var(--color-accent-primary);
+    color: #000;
+  }
+  
+  body > * {
+    position: relative;
+    z-index: 1;
+  }
+  
+  ::-webkit-scrollbar {
+    width: 8px;
+    border-left: 1px solid white;
+  }
+  ::-webkit-scrollbar-track {
+    background: black;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: white;
+    border: 1px solid black;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-accent-primary);
+  }
+
+  /* Mobile-specific scrollbar adjustments */
+  @media (max-width: 640px) {
+    ::-webkit-scrollbar {
+      width: 4px;
+    }
+  }
+}
+
+/* Fullscreen rules must override Tailwind layout utilities. */
+.watch-theater-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "league" "content" "chat" "actions";
+}
+
+.watch-theater-header { grid-area: league; }
+.watch-theater-toolbar { grid-area: actions; }
+.watch-theater-chat { grid-area: chat; }
+.watch-theater-content { grid-area: content; }
+
+.watch-theater[data-expanded="false"][data-fullscreen-enabled="false"] .watch-theater-body {
+  grid-template-areas: "league" "content" "chat";
+}
+
+@media (min-width: 1024px) {
+  .watch-theater-body {
+    /* Chat column width is mirrored by the back/fullscreen row on the watch
+       page (lg:w-[26rem]) so both right edges line up. */
+    grid-template-columns: 26rem minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "chat league" "chat actions" "chat content";
+  }
+
+  .watch-theater[data-expanded="false"][data-fullscreen-enabled="false"] .watch-theater-body {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "chat league" "chat content";
+  }
+}
+
+body.watch-theater-open {
+  overflow: hidden;
+}
+
+/* Keep viewport fallback above the header without reparenting the player. */
+body.watch-theater-open > main {
+  z-index: 1000;
+}
+
+.watch-theater[data-expanded="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  padding: 12px;
+  gap: 12px;
+  overflow: hidden;
+  background: #000;
+}
+
+@media (max-width: 767px) {
+  .watch-theater[data-expanded="true"] {
+    top: var(--watch-visual-top, 0px);
+    height: var(--watch-visual-height, 100dvh);
+    max-height: var(--watch-visual-height, 100dvh);
+  }
+}
+
+.watch-theater::backdrop {
+  background: #000;
+}
+
+/* Video-only mode is meant to be a clean fullscreen picture: strip the
+   decorative plate border/shadow every player draws around itself and the
+   theater padding that reads as a black frame. */
+.watch-theater[data-expanded="true"][data-video-only="true"] {
+  padding: 0;
+  gap: 0;
+}
+
+.watch-theater[data-expanded="true"][data-video-only="true"] .watch-theater-content .aspect-video {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-toolbar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #ffffff40;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-title {
+  display: block;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-body {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 26vw, 360px);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: none;
+  gap: 12px;
+}
+
+.watch-theater[data-expanded="true"][data-chat-visible="false"] .watch-theater-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-chat {
+  grid-column: 2;
+  grid-row: 2;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.watch-theater-chat[hidden] {
+  display: none;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-chat-inner {
+  position: static;
+  height: 100%;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-chat-inner > div {
+  min-height: 0;
+  box-shadow: none;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-content {
+  display: flex;
+  grid-column: 1;
+  grid-row: 2;
+  min-height: 0;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  animation: none;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-playback {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+}
+
+.watch-theater[data-expanded="true"] [data-theater-hide],
+.watch-theater[data-expanded="true"] [data-player-tip] {
+  display: none;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-playback > .aspect-video {
+  flex: none;
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  height: auto;
+  max-height: 100%;
+  border: 0;
+  box-shadow: none;
+}
+
+.watch-theater[data-expanded="true"] .watch-theater-playback > [role="status"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  .watch-theater[data-expanded="true"] {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .watch-theater[data-expanded="true"] .watch-theater-title {
+    display: none;
+  }
+
+  .watch-theater[data-expanded="true"] .watch-theater-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(64px, 1fr) minmax(96px, 36%);
+    gap: 8px;
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-visible="false"] .watch-theater-body {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .watch-theater[data-expanded="true"] .watch-theater-chat {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+}
+
+@media (max-width: 767px) and (orientation: portrait), (max-height: 600px) and (pointer: coarse) {
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .watch-theater-chat {
+    position: fixed;
+    inset: 64px 8px var(--watch-keyboard-height, 38dvh);
+    z-index: 1001;
+    width: auto;
+    background: #000;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) {
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .watch-theater-chat {
+    bottom: var(--watch-keyboard-height, 50vh);
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .chat-header {
+    padding: 4px 10px;
+    border-bottom-width: 2px;
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .chat-header > button {
+    display: none;
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .chat-color-controls {
+    display: none;
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .chat-composer {
+    gap: 6px;
+    padding: 4px 8px;
+    border-top-width: 2px;
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] .chat-composer input {
+    padding-block: 4px;
+    font-size: 13px;
+  }
+
+  .watch-theater[data-expanded="true"][data-chat-input-focused="true"] [role="log"] {
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+}
+
+/* Animated wave lines behind the chat — pure CSS transform drift on the
+   GPU, no JS, no requests. Two layers at different speeds read as a slow
+   current. pointer-events stays off so the chat keeps full interactivity. */
+.chat-waves {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Zigzag line texture behind the chat — two tiled SVG pattern layers
+   (coarse + fine) covering the whole panel. Static, no animation. */
+.chat-waves svg.chat-zig {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Top ticker plate: deep green-black gradient with a soft lime glow
+   falling from the top edge — replaces the flat black slab. */
+.ticker-bar {
+  background:
+    radial-gradient(140% 220% at 50% -70%, rgba(192, 223, 0, 0.08), transparent 55%),
+    linear-gradient(180deg, #0e1108 0%, #070806 55%, #000000 100%);
+}
+
+/* Pitch mesh: faint football-pitch lines in perspective, rising from the
+   bottom edge like a stadium cam. Pure CSS gradients + one GPU transform —
+   masked so it fades out toward the top of the bar. */
+.ticker-pitch {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 30%, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 30%, black 100%);
+}
+
+.ticker-pitch::before {
+  content: "";
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  bottom: -80%;
+  height: 260%;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(192, 223, 0, 0.18) 0,
+      rgba(192, 223, 0, 0.18) 1.5px,
+      transparent 1.5px,
+      transparent 64px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(192, 223, 0, 0.14) 0,
+      rgba(192, 223, 0, 0.14) 1.5px,
+      transparent 1.5px,
+      transparent 48px
+    );
+  transform: perspective(300px) rotateX(32deg) scale(1.15);
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+/* Single wave line drifting across the ticker midline. The SVG is twice
+   the bar width and the path is fully periodic, so translating -50%
+   loops seamlessly. Slow enough to read as ambient motion. */
+.ticker-wave {
+  animation: ticker-wave 22s linear infinite;
+  will-change: transform;
+}
+
+@keyframes ticker-wave {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@layer components {
+  /* Marquee hover paused requires arbitrary variant or custom class in v4 */
+  .animate-marquee:hover {
+    animation-play-state: paused;
+  }
+
+  /* The fourth player fills the screen without the site's decorative frame. */
+  .player-four-video:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    aspect-ratio: auto;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .player-four-video:-webkit-full-screen {
+    width: 100vw;
+    height: 100vh;
+    aspect-ratio: auto;
+    border: 0;
+    box-shadow: none;
+  }
+
+  @media (max-width: 640px) {
+    .animate-marquee {
+      animation-duration: 130s;
+    }
+  }
+  
+  /* Stagger classes */
+  .stagger-1 { animation-delay: 0.05s; }
+  .stagger-2 { animation-delay: 0.1s; }
+  .stagger-3 { animation-delay: 0.15s; }
+  .stagger-4 { animation-delay: 0.2s; }
+  .stagger-5 { animation-delay: 0.25s; }
+  .stagger-6 { animation-delay: 0.3s; }
+  .stagger-7 { animation-delay: 0.35s; }
+  .stagger-8 { animation-delay: 0.4s; }
+
+  /* The lime competition bar's plate colours: bright top bevel, dark bottom
+     bevel, hard white drop shadow. Also used on the "PARTIDOS DE HOY" sign. */
+  .plate-face {
+    box-shadow:
+      inset 0 5px 0 rgba(255, 255, 255, 0.6),
+      inset 0 -6px 0 rgba(0, 0, 0, 0.35),
+      5px 5px 0 0 #ffffff;
+  }
+
+  /* Same palette on the video bezel, with a thinner bevel so it never covers
+     the picture. */
+  .player-plate {
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -3px 0 rgba(0, 0, 0, 0.55),
+      5px 5px 0 0 #ffffff;
+  }
+
+  /* Volume fader in the player bar: flat 4px track with a lime fill driven by
+     the --volume-fill custom property, and a square white handle so it matches
+     the palette instead of the browser's default pill. */
+  .volume-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 56px;
+    height: 14px;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  @media (min-width: 640px) {
+    .volume-slider {
+      width: 68px;
+    }
+  }
+
+  .volume-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 0;
+    background: linear-gradient(
+      to right,
+      var(--color-accent-primary) 0%,
+      var(--color-accent-primary) var(--volume-fill, 100%),
+      rgba(255, 255, 255, 0.28) var(--volume-fill, 100%),
+      rgba(255, 255, 255, 0.28) 100%
+    );
+  }
+
+  .volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -3px;
+    border: 2px solid #000000;
+    border-radius: 0;
+    background: #ffffff;
+    box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+  }
+
+  .volume-slider::-moz-range-track {
+    height: 4px;
+    border-radius: 0;
+    background: rgba(255, 255, 255, 0.28);
+  }
+
+  .volume-slider::-moz-range-progress {
+    height: 4px;
+    border-radius: 0;
+    background: var(--color-accent-primary);
+  }
+
+  .volume-slider::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border: 2px solid #000000;
+    border-radius: 0;
+    background: #ffffff;
+    box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+  }
+
+  .volume-slider:focus-visible {
+    outline: 2px solid var(--color-accent-tertiary);
+    outline-offset: 3px;
+  }
+
+  /* Skeleton placeholder: the shimmer keyframe slides background-position, so
+     the block needs an actual gradient to sweep across. Without it the
+     skeleton renders invisible and the page looks frozen. */
+  .skeleton-block {
+    background-image: linear-gradient(
+      90deg,
+      var(--color-bg-card) 0%,
+      #2f2f2f 40%,
+      var(--color-bg-card) 80%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.5s ease-in-out infinite;
+  }
+}
+
