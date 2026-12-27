@@ -1,17 +1,21 @@
 import type { ViewerDoc } from "./mongo";
+import { getViewersCollection } from "./mongo";
 import type { ViewerMeta } from "./viewer-meta";
 
 const ACTIVE_WINDOW_MS = 90_000; // viewer counted if heartbeat < 90s ago
 const HEARTBEAT_INTERVAL_MS = 20_000;
-// Presence is memory-only: viewer docs live 60s anyway (Mongo TTL), so a
-// persistent store added latency without adding history. Mongo stays only
-// for callers that explicitly need it; beats used to cost ~55 writes/s on
-// Atlas M0 and starve the chat inserts sharing the same connection pool.
+// Counts live in MongoDB so every serverless instance reads the same
+// numbers — the in-memory map below is only the no-Mongo fallback (tests,
+// local dev). Ambient touches are throttled per key so chat polls and
+// playlist reloads don't turn into a write per request.
+const MONGO_TOUCH_THROTTLE_MS = 20_000;
 
 export const SITE_PRESENCE_ID = "__site__";
 
 // matchId:viewerId -> lastSeen
 const memoryViewers = new Map<string, number>();
+// matchId:viewerId -> last Mongo upsert (per-isolate throttle for touchViewer)
+const mongoWriteAt = new Map<string, number>();
 // Chat nicks learned from messages, keyed the same way
 const memoryNicks = new Map<string, string>();
 // Header metadata + firstSeen, keyed the same way
@@ -55,15 +59,63 @@ function toActiveViewer(d: ViewerDoc): ActiveViewer {
   };
 }
 
+const META_FIELDS = [
+  "ip", "country", "city", "region", "device", "browser", "os", "lang", "referrer",
+] as const;
+
+/** Upserts the viewer doc in Mongo (shared across all instances). */
+async function upsertViewerMongo(
+  matchId: string,
+  viewerId: string,
+  meta: ViewerMeta | undefined,
+  nick: string | undefined,
+  now: number,
+  throttle: boolean
+): Promise<void> {
+  const coll = await getViewersCollection();
+  if (!coll) return;
+  const key = memoryKey(matchId, viewerId);
+  if (throttle) {
+    const last = mongoWriteAt.get(key) ?? 0;
+    if (now - last < MONGO_TOUCH_THROTTLE_MS) return;
+  }
+  mongoWriteAt.set(key, now);
+  if (mongoWriteAt.size > 20_000) mongoWriteAt.clear();
+
+  const $set: Record<string, unknown> = { lastSeen: now };
+  if (nick) $set.nick = nick;
+  if (meta) {
+    for (const field of META_FIELDS) {
+      const value = meta[field];
+      if (value) $set[field] = value;
+    }
+  }
+  await coll.updateOne(
+    { matchId, viewerId },
+    { $set, $setOnInsert: { firstSeen: now } },
+    { upsert: true }
+  );
+}
+
 /**
  * Everyone active right now (site-wide `__site__` docs plus per-match
  * docs), most recent first. Admin panel only — never call on hot paths.
  */
 export async function listActiveViewers(): Promise<ActiveViewer[]> {
-  const now = Date.now();
-  const cutoff = now - ACTIVE_WINDOW_MS;
-  // Memory holds every active viewer on this single-instance deploy — the
-  // admin list is fresher here than the 60s-TTL Mongo mirror ever was.
+  const cutoff = Date.now() - ACTIVE_WINDOW_MS;
+  const coll = await getViewersCollection();
+  if (coll) {
+    try {
+      const docs = await coll
+        .find({ lastSeen: { $gte: cutoff } })
+        .sort({ lastSeen: -1 })
+        .limit(1000)
+        .toArray();
+      return docs.map(toActiveViewer);
+    } catch {
+      // fall through to memory
+    }
+  }
   return listActiveViewersMemoryFallback(cutoff);
 }
 
@@ -125,7 +177,8 @@ export async function heartbeatViewer(
   memoryViewers.set(memoryKey(matchId, viewerId), now);
   if (meta) rememberMeta(matchId, viewerId, meta, now);
   invalidateViewerCount(matchId);
-  return memoryCount(matchId);
+  await upsertViewerMongo(matchId, viewerId, meta, undefined, now, false).catch(() => {});
+  return getViewerCount(matchId);
 }
 
 /** Memory-fallback counterpart of the Mongo `$setOnInsert: firstSeen`. */
@@ -154,6 +207,10 @@ export async function touchViewer(
   memoryViewers.set(memoryKey(matchId, viewerId), now);
   if (nick) memoryNicks.set(key, nick);
   if (meta) rememberMeta(matchId, viewerId, meta, now);
+  invalidateViewerCount(matchId);
+  // Throttled shared write: ambient traffic is frequent, so each viewer
+  // lands in Mongo at most once per MONGO_TOUCH_THROTTLE_MS per isolate.
+  void upsertViewerMongo(matchId, viewerId, meta, nick, now, true).catch(() => {});
 }
 
 // Count reads are cached briefly: every viewer badge polls every 15-30s and
@@ -185,7 +242,19 @@ export async function getViewerCount(matchId: string): Promise<number> {
 }
 
 async function computeViewerCount(matchId: string): Promise<number> {
-  // Memory is authoritative: every beat/touch lands here instantly.
+  // Mongo is authoritative when configured: every instance sees the same
+  // count. Memory is the fallback for tests/local dev without a database.
+  const coll = await getViewersCollection();
+  if (coll) {
+    try {
+      return await coll.countDocuments({
+        matchId,
+        lastSeen: { $gte: Date.now() - ACTIVE_WINDOW_MS },
+      });
+    } catch {
+      // fall through to memory
+    }
+  }
   return memoryCount(matchId);
 }
 
@@ -198,5 +267,9 @@ export async function removeViewer(matchId: string, viewerId: string): Promise<n
   memoryViewers.delete(memoryKey(matchId, viewerId));
   memoryMeta.delete(memoryKey(matchId, viewerId));
   invalidateViewerCount(matchId);
-  return memoryCount(matchId);
+  const coll = await getViewersCollection();
+  if (coll) {
+    await coll.deleteOne({ matchId, viewerId }).catch(() => {});
+  }
+  return getViewerCount(matchId);
 }

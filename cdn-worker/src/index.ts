@@ -76,9 +76,11 @@ function passthrough(upstream: Response, extraHeaders?: Record<string, string>):
 // TTL here. We stamp each stored response and treat it as expired once it is
 // older than the rule's window.
 const CACHED_AT_HEADER = "x-goltv-cdn-cached-at";
+// `caches.default` is the Workers Cache API; not in the DOM lib types.
+const edgeCache = (caches as unknown as { default: Cache }).default;
 
 async function cacheMatch(key: Request, ttl: number): Promise<Response | null> {
-  const hit = await caches.default.match(key);
+  const hit = await edgeCache.match(key);
   if (!hit) return null;
   const storedAt = Number(hit.headers.get(CACHED_AT_HEADER));
   if (!Number.isFinite(storedAt) || Date.now() - storedAt > ttl * 1000) {
@@ -94,7 +96,7 @@ function cacheStore(key: Request, response: Response): void {
   const toCache = response.clone();
   toCache.headers.set(CACHED_AT_HEADER, String(Date.now()));
   // Failures must never break the response path.
-  caches.default.put(key, toCache).catch(() => {});
+  edgeCache.put(key, toCache).catch(() => {});
 }
 
 export default {
