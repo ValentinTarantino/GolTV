@@ -261,10 +261,12 @@ const EDGE_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 function upstreamHeaders(upstream: URL, range: string | null, env: Env): Record<string, string> {
-  const headers: Record<string, string> = { Accept: "*/*" };
+  // Always send a browser UA: upstream CDNs (tribuna.lol included) bot-block
+  // the default worker/empty agent with a bare "Forbidden" body, which then
+  // gets cached as immutable for 24h and black-screens the player.
+  const headers: Record<string, string> = { Accept: "*/*", "User-Agent": EDGE_UA };
   if (range) headers.Range = range;
   if (upstream.hostname.startsWith("fhlsport")) {
-    headers["User-Agent"] = EDGE_UA;
     const referer = env.PLAYER_SIX_REFERER?.trim();
     if (referer) headers["Referer"] = referer;
   }
@@ -509,17 +511,23 @@ async function handleLpfSeg(request: Request, env: Env, url: URL, ctx?: WorkerCt
       });
     }
 
+    // Only successful segment bodies are immutable; caching an upstream 4xx/5xx
+    // for 24h would pin a transient failure at the edge.
+    const okHeaders = upstreamRes.ok
+      ? withSegmentPassthrough(upstreamRes)
+      : withPassthrough(upstreamRes, NO_STORE_HEADERS);
+
     if (request.method === "HEAD") {
       return new Response(null, {
         status: upstreamRes.status,
-        headers: withSegmentPassthrough(upstreamRes),
+        headers: okHeaders,
       });
     }
 
     return new Response(upstreamRes.body, {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,
-      headers: withSegmentPassthrough(upstreamRes),
+      headers: okHeaders,
     });
   } catch (error) {
     console.warn("[seg-relay] lpf upstream failed:", error);
