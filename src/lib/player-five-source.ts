@@ -83,7 +83,7 @@ export function parsePlayerFiveChannels(data: unknown, home: string, away: strin
   const channels: Channel[] = [];
   const seen = new Set<string>();
   for (const event of events) {
-    if (typeof event?.evento !== "string" || /basket|nba|tenis|tennis|voley|voleibol|futsal/i.test(event.evento)) continue;
+    if (typeof event?.evento !== "string" || /basket|nba|nfl|tenis|tennis|voley|voleibol|futsal/i.test(event.evento)) continue;
     let teams = event.evento.replace(/^.*:\s*/, "").split(/\s+vs\.?\s+/i);
     if (teams.length !== 2) {
       const exhibition = specialExhibitionTeams(event.evento);

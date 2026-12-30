@@ -26,10 +26,13 @@ interface WatchTheaterProps {
   /** Extra content pinned inside the toolbar (visible in expanded mode even
    *  though the header is hidden) — e.g. the live viewer badge. */
   toolbarBadge?: ReactNode;
+  /** Hide the floating exit-fullscreen button (used when the iframe player
+   *  has its own green fullscreen button that covers the provider's). */
+  hideVideoOnlyExit?: boolean;
   ref?: Ref<WatchTheaterHandle>;
 }
 
-export default function WatchTheater({ title, chat, header, children, fullscreenEnabled = true, externalFullscreenEntry = false, toolbarBadge, ref }: WatchTheaterProps) {
+export default function WatchTheater({ title, chat, header, children, fullscreenEnabled = true, externalFullscreenEntry = false, toolbarBadge, hideVideoOnlyExit = false, ref }: WatchTheaterProps) {
   const { t } = useLanguage();
   const container = useRef<HTMLDivElement>(null);
   const ownsFullscreen = useRef(false);
@@ -270,7 +273,7 @@ export default function WatchTheater({ title, chat, header, children, fullscreen
         </aside>
         <div className="watch-theater-content min-w-0">{children}</div>
       </div>
-      {expanded && videoOnly && (
+      {expanded && videoOnly && !hideVideoOnlyExit && (
         <button
           type="button"
           onClick={() => void exitTheater()}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, X, Info } from "lucide-react";
+import { AlertCircle, Maximize, X, Info } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import FootballLoader from "@/components/ui/FootballLoader";
 import WarpGuide, { useWarpActive } from "@/components/ui/WarpGuide";
@@ -10,21 +10,27 @@ import { useIframeChannelBridge, type IframeChannelBridgeProps } from "./useIfra
 interface IframePlayerProps extends IframeChannelBridgeProps {
   url: string;
   title?: string;
+  /** Called when the in-player fullscreen button is pressed. The watch page
+   *  wires this to the theater's video-only fullscreen so it works on all
+   *  devices (including iPhone) and hides the provider's white border. */
+  onFullscreen?: () => void;
 }
 
 export default function IframePlayer(props: IframePlayerProps) {
   return <IframeSession key={props.url} {...props} />;
 }
 
-function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
+function IframeSession({ url, title, channel, onChannels, onFullscreen }: IframePlayerProps) {
   const { t } = useLanguage();
   const isPrimaryFeed = channel?.provider === "primary-feed";
+  const isPlayerFive = channel?.provider === "player-five";
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [showTip, setShowTip] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const warpActive = useWarpActive(hasError || timedOut || isPrimaryFeed);
+
   
   // Keep the provider's published URL intact. Rewriting every iframe through
   // our origin turns nested player pages into localhost frames, which Firefox
@@ -104,7 +110,7 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
       )}
 
       {isPrimaryFeed && (
-        <div className="relative w-full aspect-video bg-black overflow-hidden border-4 border-white player-plate flex items-center justify-center">
+        <div className="relative w-full aspect-video bg-black overflow-hidden flex items-center justify-center">
           <div className="flex flex-col items-center gap-3 text-center px-6">
             <AlertCircle size={40} className="text-accent-red" />
             <span className="text-sm font-medium text-text-primary">
@@ -130,7 +136,7 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
         </div>
       )}
       {!isPrimaryFeed && (
-        <div className="relative w-full aspect-video bg-black overflow-hidden border-4 border-white player-plate">
+        <div className={`group relative w-full aspect-video bg-black overflow-hidden ${isPrimaryFeed || channel?.provider === "player-one" ? "" : "border-4 border-white player-plate"}`}>
         {!isPrimaryFeed && isLoading && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60 z-10">
             <div className="flex flex-col items-center gap-3">
@@ -175,7 +181,7 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
           ref={frame}
           key={attempt}
           src={proxiedUrl}
-          referrerPolicy="no-referrer"
+          referrerPolicy={isPlayerFive ? "strict-origin-when-cross-origin" : "no-referrer"}
           className="w-full h-full border-0"
           allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write; accelerometer; gyroscope; geolocation; microphone; camera"
           allowFullScreen
@@ -193,6 +199,19 @@ function IframeSession({ url, title, channel, onChannels }: IframePlayerProps) {
           }}
           title={title || "Stream"}
         />
+        {/* Green square fullscreen button — covers the provider's own
+            fullscreen button (bottom-right) and triggers the theater
+            video-only mode which works on Android/iPhone and hides the
+            provider's white border. */}
+        <button
+          type="button"
+          onClick={() => onFullscreen?.()}
+          aria-label="Fullscreen"
+          className="absolute bottom-2 right-2 z-30 flex h-9 w-9 items-center justify-center rounded-md bg-accent-primary text-black shadow-brutal-sm transition-transform hover:scale-105 active:scale-95 sm:bottom-3 sm:right-3 sm:h-10 sm:w-10"
+          id="iframe-player-fullscreen"
+        >
+          <Maximize size={18} strokeWidth={3} />
+        </button>
         </div>
       )}
     </>

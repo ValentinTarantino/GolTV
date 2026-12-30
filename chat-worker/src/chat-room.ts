@@ -69,10 +69,12 @@ interface ChatMessage {
 const NICK_RE = /^[a-zA-Z0-9 _-]{1,20}$/;
 const PALETTE_RE = /^#[0-9a-fA-F]{6}$/;
 
-// Chat is text-only: reject URLs (with or without protocol), bare domains
-// and IPv4 literals. Keep in sync with LINK_RE in src/lib/chat.ts — the DO
-// re-validates because ingest traffic crosses a trust boundary.
-const LINK_RE = /(?:https?:\/\/|www\.|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b)/i;
+// Chat is text-only: reject URLs (with or without protocol) and bare
+// domains. IPv4 literals like "1.1.1.1" are allowed — they are not
+// clickable links without a protocol and are common in sports chat.
+// Keep in sync with LINK_RE in src/lib/chat.ts — the DO re-validates
+// because ingest traffic crosses a trust boundary.
+const LINK_RE = /(?:https?:\/\/|www\.|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?)/i;
 
 // Keep in sync with CHAT_COLOR_OPTIONS in src/lib/chat-colors.ts — the DO
 // re-validates because the ingest endpoint is secret-guarded but the data

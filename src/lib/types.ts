@@ -64,7 +64,7 @@ export interface Match {
 
 export interface Channel {
   iframeReferrerPolicy?: "no-referrer";
-  provider?: "iframe-bridge" | "primary-feed" | "player-five";
+  provider?: "iframe-bridge" | "primary-feed" | "player-five" | "player-one";
   streamId?: number;
   siteType?: number;
   id: string;
@@ -77,6 +77,9 @@ export interface Channel {
   /** Multi-KID ClearKey table (base64url kid → key) for channels whose
    *  stream rotates several key IDs. */
   clearKeys?: Record<string, string> | null;
+  /** Groups alternate signals under a parent channel: the selector renders
+   *  them collapsed behind a "more options" toggle instead of as flat buttons. */
+  parentId?: string;
 }
 
 export interface Standing {

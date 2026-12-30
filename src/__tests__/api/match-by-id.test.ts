@@ -30,6 +30,10 @@ jest.mock("@/lib/primary-player-source", () => ({
   findPrimaryStreams: jest.fn().mockResolvedValue([]),
 }));
 
+jest.mock("@/lib/player-one-source", () => ({
+  findPlayerOneChannels: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock("@/lib/player-six-source", () => ({
   findPlayerSixStreams: jest.fn().mockResolvedValue([]),
 }));

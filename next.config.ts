@@ -84,6 +84,18 @@ const nextConfig: NextConfig = {
         source: "/api/frame",
         headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
+      {
+        // The HTML proxy serves provider embeds that must be frameable; the
+        // catch-all DENY would block them just like /api/frame.
+        source: "/api/proxy",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors *;",
+          },
+        ],
+      },
     ];
   },
 };

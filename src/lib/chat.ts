@@ -25,12 +25,14 @@ const MAX_DELETED_IDS = 200;
 const RATE_LIMIT_MS = 3000;
 
 /**
- * Chat is text-only: URLs with or without protocol, bare domains and IPv4
- * literals are rejected so nobody can drop stream-site links ("tribuna.lol",
- * "canalesenvivodeargentina.blogspot.com/…") into the room. Keep in sync with
- * the /ingest check in chat-worker/src/chat-room.ts.
+ * Chat is text-only: URLs with or without protocol and bare domains are
+ * rejected so nobody can drop stream-site links ("tribuna.lol",
+ * "canalesenvivodeargentina.blogspot.com/…") into the room. IPv4 literals
+ * like "1.1.1.1" are allowed — they are not clickable links without a
+ * protocol and are common in sports chat (scores, formations).
+ * Keep in sync with the /ingest check in chat-worker/src/chat-room.ts.
  */
-const LINK_RE = /(?:https?:\/\/|www\.|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b)/i;
+const LINK_RE = /(?:https?:\/\/|www\.|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?)/i;
 
 export function containsChatLink(text: string): boolean {
   return LINK_RE.test(text);

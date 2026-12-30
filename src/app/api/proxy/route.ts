@@ -134,7 +134,8 @@ async function handleProxy(request: NextRequest) {
     headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
     headers.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8");
     headers.set("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
-    headers.set("Accept-Encoding", "gzip, deflate, br");
+    // Don't request compressed responses — we modify the body as text.
+    headers.delete("Accept-Encoding");
     headers.set("Referer", targetUrl.origin);
     headers.set("Origin", targetUrl.origin);
     headers.set("Connection", "keep-alive");
@@ -218,7 +219,6 @@ async function handleProxy(request: NextRequest) {
     // Process HTML content
     let modifiedBody = body;
     if (contentType.includes("text/html")) {
-      
       // Ad blocking patterns (similar to uBlock Origin EasyList)
       const adPatterns = [
         // Common ad network scripts
@@ -293,8 +293,8 @@ async function handleProxy(request: NextRequest) {
     // Build response headers
     const responseHeaders = new Headers();
     response.headers.forEach((value, key) => {
-      // Skip security headers
-      if (!['x-frame-options', 'content-security-policy', 'x-content-type-options', 'strict-transport-security', 'referrer-policy'].includes(key.toLowerCase())) {
+      // Skip security headers and content-encoding (we modify the body)
+      if (!['x-frame-options', 'content-security-policy', 'x-content-type-options', 'strict-transport-security', 'referrer-policy', 'content-encoding'].includes(key.toLowerCase())) {
         responseHeaders.set(key, value);
       }
     });
@@ -307,6 +307,8 @@ async function handleProxy(request: NextRequest) {
     responseHeaders.set("X-Frame-Options", "ALLOWALL");
     responseHeaders.set("Content-Security-Policy", "frame-ancestors *;");
     responseHeaders.set("Cache-Control", "no-cache, no-store, must-revalidate");
+    // Body was modified (CSS injected, ads removed) — drop stale length.
+    responseHeaders.delete("content-length");
 
     return new NextResponse(modifiedBody, {
       status: response.status,

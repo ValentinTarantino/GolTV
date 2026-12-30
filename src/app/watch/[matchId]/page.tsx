@@ -49,8 +49,8 @@ function WatchPageInner({
   // fixture cards set it via _preferredPlayer, this covers shared/direct URLs.
   const leagueParam = (searchParams.get("league") ?? "").trim().toLowerCase();
   const isPrimeraNacional = /^(primera (b )?nacional|liga de reserva)$/.test(leagueParam);
-  const [playerMode, setPlayerMode] = useState<"0" | "2" | "3" | "5" | "6" | "8">(
-    playerParam === "0" || playerParam === "2" || playerParam === "3" || playerParam === "5" || playerParam === "6" || playerParam === "8"
+  const [playerMode, setPlayerMode] = useState<"0" | "1" | "2" | "3" | "5" | "6" | "8">(
+    playerParam === "0" || playerParam === "1" || playerParam === "2" || playerParam === "3" || playerParam === "5" || playerParam === "6" || playerParam === "8"
       ? playerParam
       : isPrimeraNacional
         ? "5"
@@ -207,6 +207,7 @@ function WatchPageInner({
 
       <WatchTheater ref={theaterRef} externalFullscreenEntry title={`${match.homeTeam.name} vs ${match.awayTeam.name}`} chat={<ChatBox matchId={matchId} />}
         toolbarBadge={<><ViewerBadge matchId={matchId} active={live} /><SiteViewerBadge /></>}
+        hideVideoOnlyExit={activeChannel?.kind === "iframe"}
         header={
           <div
             data-theater-hide
@@ -268,6 +269,7 @@ function WatchPageInner({
               {/* Display numbers are independent of the existing provider IDs. */}
               {([
                 { mode: "0", label: t.player.playerZero },
+                { mode: "1", label: t.player.playerZeroHalf },
                 { mode: "6", label: t.player.playerTwoB },
                 // Display order: P2 = grid source (mode "3"), P3 = old P2
                 // (mode "8"), P4 = old P3 (mode "2").
@@ -312,6 +314,7 @@ function WatchPageInner({
                 clearKeys={activeChannel.clearKeys}
                 onStreamRefresh={playerMode === "0" ? refreshActiveChannel : undefined}
                 borderlessFullscreen={false}
+                onFullscreen={() => void theaterRef.current?.toggleVideoOnly()}
               />
             ) : (
               <div className="relative w-full aspect-video bg-black overflow-hidden border-3 sm:border-4 border-white player-plate flex flex-col items-center justify-center gap-2 sm:gap-3 p-4 sm:p-6 text-center">

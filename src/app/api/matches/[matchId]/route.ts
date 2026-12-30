@@ -1,4 +1,5 @@
 import { findPlayerFiveStreams } from "@/lib/player-five-source";
+import { findPlayerOneChannels } from "@/lib/player-one-source";
 import { findPlayerZeroChannels } from "@/lib/player-zero-source";
 import { findPrimaryStreams } from "@/lib/primary-player-source";
 import { findGridStreams } from "@/lib/grid-source";
@@ -114,7 +115,7 @@ async function computeMatch(
   const { streamId, player } = queryValidation.data;
   let { home, away, league } = queryValidation.data;
   const validPlayer =
-    player === "0" || player === "2" || player === "3" || player === "5" || player === "6" || player === "8"
+    player === "0" || player === "1" || player === "2" || player === "3" || player === "5" || player === "6" || player === "8"
       ? player
       : null;
   // Liga Profesional defaults to Reproductor 0 when the link does not ask for
@@ -171,6 +172,33 @@ async function computeMatch(
     // cache, so a dead stream token gets re-minted instead of replayed.
     const fresh = new URL(request.url).searchParams.get("refresh") === "1";
     const channels = await findPlayerZeroChannels({ fresh });
+    const leagueId = getLeagueIdByName(leagueName);
+    const syntheticMatch: Match = {
+      id: id || 0,
+      league: {
+        id: leagueId,
+        name: leagueName,
+        country: "Internacional",
+        logo: getLeagueLogo(leagueId),
+        flag: "",
+        slug: leagueName.toLowerCase().replace(/\s+/g, "-"),
+      },
+      homeTeam: { id: 0, name: homeTeam, logo: "" },
+      awayTeam: { id: 0, name: awayTeam, logo: "" },
+      date: fixtureDateISO ?? new Date().toISOString(),
+      timestamp: fixtureTimestamp,
+      status: displayStatus,
+      score: displayScore,
+      channels,
+    };
+
+    return respond(syntheticMatch);
+  }
+
+  // Player 0.5 (mode "1"): external embed provider 24/7 sports channels
+  // iframes — fixture-independent like Player 0.
+  if (playerMode === "1") {
+    const channels = await findPlayerOneChannels();
     const leagueId = getLeagueIdByName(leagueName);
     const syntheticMatch: Match = {
       id: id || 0,

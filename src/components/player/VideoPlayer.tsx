@@ -867,11 +867,13 @@ interface VideoPlayerProps extends IframeChannelBridgeProps {
   preferFastStart?: boolean;
   /** Re-resolves the stream server-side when the player hits a fatal error. */
   onStreamRefresh?: () => void;
+  /** Called when the in-player fullscreen button is pressed (iframe channels). */
+  onFullscreen?: () => void;
 }
 
-export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, clearKeys, preferFastStart, onStreamRefresh }: VideoPlayerProps) {
+export default function VideoPlayer({ url, title, headers, kind, borderlessFullscreen, channel, onChannels, clearKey, clearKeys, preferFastStart, onStreamRefresh, onFullscreen }: VideoPlayerProps) {
   if (kind === "iframe") {
-    return <IframePlayer url={url} title={title} channel={channel} onChannels={onChannels} />;
+    return <IframePlayer url={url} title={title} channel={channel} onChannels={onChannels} onFullscreen={onFullscreen} />;
   }
   if (kind === "dash") {
     return <DashPlayer url={url} title={title} clearKey={clearKey ?? null} clearKeys={clearKeys ?? null} onStreamRefresh={onStreamRefresh} />;
