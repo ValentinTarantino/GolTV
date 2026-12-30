@@ -49,6 +49,19 @@ export function isMongoConfigured(): boolean {
   return MONGODB_URI.length > 0;
 }
 
+/**
+ * The mongodb driver speaks raw TCP, which workerd does not allow — a connect
+ * attempt there spins its connection monitor until the isolate OOMs and every
+ * request on it dies. Under Cloudflare Workers we skip the driver entirely and
+ * callers take their in-memory fallbacks (chat itself lives on the chat-worker).
+ */
+function isWorkersRuntime(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    navigator.userAgent === "Cloudflare-Workers"
+  );
+}
+
 function connect(uri: string): CachedClient {
   const client = new MongoClient(uri, {
     // 5 connections saturated under ~150 req/s of chat/presence/viewer
@@ -110,7 +123,7 @@ async function ensureIndexes(db: Db): Promise<void> {
  * connection fails — callers fall back instead of failing the request.
  */
 export async function getDb(): Promise<Db | null> {
-  if (!isMongoConfigured()) return null;
+  if (!isMongoConfigured() || isWorkersRuntime()) return null;
 
   if (!globalRef.__goltvMongo) {
     globalRef.__goltvMongo = connect(MONGODB_URI);

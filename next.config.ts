@@ -12,10 +12,14 @@ const imageRemotePatterns = (process.env.IMG_PROXY_HOSTS ?? "")
 // default is baked for production builds because hosting env vars only reach
 // the runtime process, not `next build` — ASSET_PREFIX still overrides it.
 // Keep dev assets same-origin even when ASSET_PREFIX is set in the environment.
+// ASSET_PREFIX="false"|"same-origin"|"none" disables the prefix entirely so
+// assets resolve relative to whatever host serves the app (multi-host deploys).
+const rawAssetPrefix = (process.env.ASSET_PREFIX ?? "").trim();
 const assetPrefix =
-  process.env.NODE_ENV === "development"
+  process.env.NODE_ENV === "development" ||
+  ["false", "same-origin", "none", "off"].includes(rawAssetPrefix.toLowerCase())
     ? undefined
-    : process.env.ASSET_PREFIX?.replace(/\/+$/, "") ||
+    : rawAssetPrefix.replace(/\/+$/, "") ||
       (process.env.NODE_ENV === "production"
         ? "https://goltv-cdn.zaheil444.workers.dev"
         : undefined);

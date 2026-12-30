@@ -7,7 +7,7 @@ workers_dev = true
 [vars]
 # Origin that serves /api/chat-bans (the shared ban list). DNS-only,
 # hits Northflank directly.
-SITE_ORIGIN = "https://goltv.stream"
+SITE_ORIGIN = "https://goltv-libre.zaheil444.workers.dev"
 
 [[durable_objects.bindings]]
 name = "CHAT_ROOM"
