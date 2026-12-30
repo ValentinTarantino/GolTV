@@ -8,21 +8,16 @@ const imageRemotePatterns = (process.env.IMG_PROXY_HOSTS ?? "")
   .filter(Boolean)
   .map((hostname) => ({ protocol: "https" as const, hostname, pathname: "/**" }));
 
-// Static assets are served through the goltv-cdn worker (edge cache). The
-// default is baked for production builds because hosting env vars only reach
-// the runtime process, not `next build` — ASSET_PREFIX still overrides it.
-// Keep dev assets same-origin even when ASSET_PREFIX is set in the environment.
-// ASSET_PREFIX="false"|"same-origin"|"none" disables the prefix entirely so
-// assets resolve relative to whatever host serves the app (multi-host deploys).
+// Assets default to same-origin (each host serves its own /_next/static).
+// ASSET_PREFIX overrides with an absolute CDN URL; "false"|"same-origin"|"none"|"off"
+// explicitly disables it for multi-host deploys.
 const rawAssetPrefix = (process.env.ASSET_PREFIX ?? "").trim();
 const assetPrefix =
   process.env.NODE_ENV === "development" ||
+  rawAssetPrefix === "" ||
   ["false", "same-origin", "none", "off"].includes(rawAssetPrefix.toLowerCase())
     ? undefined
-    : rawAssetPrefix.replace(/\/+$/, "") ||
-      (process.env.NODE_ENV === "production"
-        ? "https://goltv-cdn.zaheil444.workers.dev"
-        : undefined);
+    : rawAssetPrefix.replace(/\/+$/, "");
 const cdnOrigin = assetPrefix ?? "";
 
 const nextConfig: NextConfig = {
