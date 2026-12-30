@@ -101,20 +101,24 @@ export async function findPlayerOneChannels(): Promise<Channel[]> {
     const name = CHANNELS[id];
     if (!name) continue;
     const parentId = `p1-${id}`;
+    // Direct provider embed URL — dembed.st rejects embeds that don't come
+    // from the provider's own domain, so we can't bypass the landing page.
+    const embedSrc = `${base}/stream/stream-${id}.php`;
     channels.push({
       id: parentId,
       name,
-      url: `${base}/stream/stream-${id}.php`,
+      url: `/api/embed?src=${encodeURIComponent(embedSrc)}`,
       kind: "iframe",
       provider: "player-one",
     });
     if (FULL_VARIANT_IDS.has(id)) {
       for (const folder of EMBED_FOLDERS) {
         if (folder === "stream") continue;
+        const variantSrc = `${base}/${folder}/stream-${id}.php`;
         channels.push({
           id: `${parentId}-${folder}`,
           name: FOLDER_LABEL[folder],
-          url: `${base}/${folder}/stream-${id}.php`,
+          url: `/api/embed?src=${encodeURIComponent(variantSrc)}`,
           kind: "iframe",
           parentId,
           provider: "player-one",

@@ -61,6 +61,22 @@ function IframeSession({ url, title, channel, onChannels, onFullscreen }: Iframe
   const proxiedUrl = getProxyUrl(url);
   const frame = useIframeChannelBridge(proxiedUrl, { channel, onChannels }, attempt);
 
+  // Preconnect to the provider origin before the iframe mounts — speeds up
+  // the TLS handshake on slow mobile connections.
+  useEffect(() => {
+    if (isPrimaryFeed) return;
+    try {
+      const origin = new URL(proxiedUrl, window.location.href).origin;
+      if (origin === window.location.origin) return;
+      const link = document.createElement("link");
+      link.rel = "preconnect";
+      link.href = origin;
+      link.crossOrigin = "anonymous";
+      document.head.appendChild(link);
+      return () => link.remove();
+    } catch { /* ignore malformed URLs */ }
+  }, [isPrimaryFeed, proxiedUrl]);
+
   useEffect(() => {
     if (isPrimaryFeed) return;
     if (!isLoading) return;

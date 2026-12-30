@@ -85,6 +85,17 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
       {
+        // Minimal embed shell for player-one channels — must be frameable.
+        source: "/api/embed",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors *;",
+          },
+        ],
+      },
+      {
         // The HTML proxy serves provider embeds that must be frameable; the
         // catch-all DENY would block them just like /api/frame.
         source: "/api/proxy",
