@@ -79,10 +79,55 @@ describe("/api/matches/[matchId]", () => {
     expect(findPrimaryStreams).toHaveBeenCalledWith("Boca Juniors", "River Plate");
   });
 
+  it("uses supplied fixture details without rescanning the agendas", async () => {
+    const response = await GET(
+      makeRequest(
+        "http://localhost/api/matches/99992?player=6&home=Leeds%20United&away=Everton&league=Premier%20League"
+      ),
+      { params: Promise.resolve({ matchId: "99992" }) }
+    );
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.match.homeTeam.name).toBe("Leeds United");
+    expect(data.match.awayTeam.name).toBe("Everton");
+    expect(findAgendaFixtureById).not.toHaveBeenCalled();
+    expect(findPrimaryStreams).toHaveBeenCalledWith("Leeds United", "Everton");
+  });
+
   it("returns 400 for invalid matchId", async () => {
     const req = makeRequest("http://localhost/api/matches/abc");
     const res = await GET(req, { params: Promise.resolve({ matchId: "abc" }) });
     expect(res.status).toBe(400);
+  });
+
+  it("returns a retryable error when fixture context lookup exceeds its deadline", async () => {
+    let startLookup!: () => void;
+    const lookupStarted = new Promise<void>((resolve) => {
+      startLookup = resolve;
+    });
+    (findAgendaFixtureById as jest.Mock).mockImplementationOnce(() => {
+      startLookup();
+      return new Promise(() => {});
+    });
+    jest.useFakeTimers();
+
+    try {
+      const responsePromise = GET(
+        makeRequest("http://localhost/api/matches/99991?player=6"),
+        { params: Promise.resolve({ matchId: "99991" }) }
+      );
+      await lookupStarted;
+      await jest.advanceTimersByTimeAsync(8_000);
+
+      const response = await responsePromise;
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        error: "Fixture information is temporarily unavailable",
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("builds a synthetic match from an agenda fixture id", async () => {

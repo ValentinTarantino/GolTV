@@ -12,6 +12,7 @@ import type { Match } from "@/lib/types";
 import TimeZoneSelect from "@/components/layout/TimeZoneSelect";
 import DiscordIcon from "@/components/icons/DiscordIcon";
 import XIcon from "@/components/icons/XIcon";
+import { matchWatchUrl } from "@/lib/match-watch-url";
 
 const SOCIAL_LINKS = [
   { href: "https://discord.gg/kMz7ZrPqBD", label: "Discord", Icon: DiscordIcon },
@@ -67,8 +68,7 @@ export default function MobileMenu() {
 
   const handleSelect = useCallback(
     (match: Match) => {
-      const qs = match._preferredPlayer ? `?player=${match._preferredPlayer}` : "";
-      router.push(`/watch/${match.id}${qs}`);
+      router.push(matchWatchUrl(match));
       setIsOpen(false);
       setQuery("");
     },

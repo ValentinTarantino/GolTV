@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { Match } from "@/lib/types";
+import { matchWatchUrl } from "@/lib/match-watch-url";
 
 function formatDateISO(date: Date): string {
   return date.toLocaleString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).slice(0, 10);
@@ -57,8 +58,7 @@ export default function SearchBar() {
 
   const handleSelect = useCallback(
     (match: Match) => {
-      const qs = match._preferredPlayer ? `?player=${match._preferredPlayer}` : "";
-      router.push(`/watch/${match.id}${qs}`);
+      router.push(matchWatchUrl(match));
       setIsOpen(false);
       setQuery("");
     },

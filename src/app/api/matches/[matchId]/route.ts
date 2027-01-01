@@ -50,6 +50,7 @@ export const revalidate = 0;
 const MATCH_RESPONSE_TTL_MS = 30_000;
 const matchResponseCache = new Map<string, { expiresAt: number; response: Response }>();
 const MATCH_RESPONSE_CACHE_MAX = 500;
+const AGENDA_FIXTURE_LOOKUP_TIMEOUT_MS = 8_000;
 
 /** Serializes a match with iframe channel URLs sealed behind internal routes. */
 function respond(match: Match): Response {
@@ -140,8 +141,29 @@ async function computeMatch(
   // the cached agendas. Older shared links still work — explicit params win.
   let fixtureDateISO: string | undefined;
   if (!isNaN(id) && (!home || !away)) {
-    const fixture = await findAgendaFixtureById(id).catch(() => null);
-    if (fixture) {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const lookup = await Promise.race([
+      findAgendaFixtureById(id)
+        .then((fixture) => ({ fixture, timedOut: false as const }))
+        .catch(() => ({ fixture: null, timedOut: false as const })),
+      new Promise<{ fixture: null; timedOut: true }>((resolve) => {
+        timeout = setTimeout(
+          () => resolve({ fixture: null, timedOut: true }),
+          AGENDA_FIXTURE_LOOKUP_TIMEOUT_MS
+        );
+      }),
+    ]).finally(() => {
+      if (timeout) clearTimeout(timeout);
+    });
+    if (lookup.timedOut) {
+      console.warn("[matches] Agenda fixture lookup timed out");
+      return Response.json(
+        { error: "Fixture information is temporarily unavailable" },
+        { status: 503 }
+      );
+    }
+    if (lookup.fixture) {
+      const fixture = lookup.fixture;
       home = home || fixture.homeTeam;
       away = away || fixture.awayTeam;
       league = league || fixture.leagueName;

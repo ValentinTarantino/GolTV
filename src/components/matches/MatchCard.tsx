@@ -11,6 +11,7 @@ import { isLive, isFinished, isUpcoming, isViewable, formatTime, getStatusLabel 
 import { useLanguage } from "@/contexts/LanguageContext";
 import { translateCountryName } from "@/i18n/dictionaries";
 import { useTimeZone } from "@/contexts/TimeZoneContext";
+import { matchWatchUrl } from "@/lib/match-watch-url";
 
 interface MatchCardProps {
   match: Match;
@@ -47,11 +48,7 @@ export default function MatchCard({ match, prioritizeLogos = false }: MatchCardP
   const scoreHome = pensComplete ? pens.home : match.score.home;
   const scoreAway = pensComplete ? pens.away : match.score.away;
 
-  // Agenda fixtures resolve server-side from the match id; only the preferred
-  // player travels in the URL.
-  const watchUrl = match._preferredPlayer
-    ? `/watch/${match.id}?player=${match._preferredPlayer}`
-    : `/watch/${match.id}`;
+  const watchUrl = matchWatchUrl(match);
 
   const saveScroll = () => {
     sessionStorage.setItem("home-scroll", String(window.scrollY));

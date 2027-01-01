@@ -1,6 +1,12 @@
 /** @jest-environment node */
 import { createCipheriv } from "node:crypto";
 import { decodePrimaryFeed, parsePrimaryChannels, findPrimaryStreams } from "@/lib/primary-player-source";
+import { resolveEmbedChannels } from "@/lib/embed-resolver";
+
+jest.mock("@/lib/embed-resolver", () => ({
+  ...jest.requireActual("@/lib/embed-resolver"),
+  resolveEmbedChannels: jest.fn(),
+}));
 
 const plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const alphabet = [...plain].reverse().join("");
@@ -49,5 +55,64 @@ it("fails closed when unconfigured", async () => {
   try { expect(await findPrimaryStreams("Villarreal", "PSG")).toEqual([]); }
   finally {
     if (previous !== undefined) process.env.PRIMARY_PLAYER_AGENDA_URL = previous;
+  }
+});
+
+it("returns iframe fallbacks when embed resolution exceeds its response budget", async () => {
+  const previousUrl = process.env.PRIMARY_PLAYER_AGENDA_URL;
+  const feedUrl = `https://feed.example/${Date.now()}`;
+  process.env.PRIMARY_PLAYER_AGENDA_URL = feedUrl;
+  const originalFetch = global.fetch;
+  const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
+  jest.useFakeTimers();
+
+  let resolveChannels!: (channels: Awaited<ReturnType<typeof resolveEmbedChannels>>) => void;
+  let markResolutionStarted!: () => void;
+  const resolutionStarted = new Promise<void>((resolve) => {
+    markResolutionStarted = resolve;
+  });
+  jest.mocked(resolveEmbedChannels).mockImplementationOnce(() => {
+    markResolutionStarted();
+    return new Promise((resolve) => {
+      resolveChannels = resolve;
+    });
+  });
+  global.fetch = jest.fn().mockResolvedValue(
+    new Response(JSON.stringify({
+      matches: [{
+        sport: "futbol",
+        league: "Premier League",
+        home: { name: "Leeds United" },
+        away: { name: "Everton" },
+        streams: [{ name: "Señal", embed_url: "https://wrapper.example/live" }],
+      }],
+    }), { status: 200 })
+  );
+
+  try {
+    const result = findPrimaryStreams("Leeds United", "Everton");
+    await resolutionStarted;
+    await jest.advanceTimersByTimeAsync(5_000);
+
+    const fallback = await result;
+    expect(fallback).toHaveLength(1);
+    expect(fallback[0]).toMatchObject({
+      name: "Señal",
+      url: "https://wrapper.example/live",
+      kind: "iframe",
+    });
+    expect(warning).toHaveBeenCalledWith(
+      "[primary-player] Channel resolution timed out; returning embed fallbacks"
+    );
+
+    resolveChannels(fallback);
+    await Promise.resolve();
+    await Promise.resolve();
+  } finally {
+    jest.useRealTimers();
+    global.fetch = originalFetch;
+    warning.mockRestore();
+    if (previousUrl === undefined) delete process.env.PRIMARY_PLAYER_AGENDA_URL;
+    else process.env.PRIMARY_PLAYER_AGENDA_URL = previousUrl;
   }
 });

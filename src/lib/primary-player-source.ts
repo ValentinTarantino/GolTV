@@ -72,6 +72,8 @@ const feedCache = new Map<string, { data: unknown; expires: number }>();
 const feedPending = new Map<string, Promise<unknown>>();
 
 const CHANNEL_CACHE_TTL = 60_000;
+const CHANNEL_RESOLUTION_TIMEOUT_MS = 5_000;
+const channelPending = new Map<string, Promise<Channel[]>>();
 
 /**
  * Second feed on the same API host: `/api/v1/gsc/matches` carries the
@@ -223,7 +225,9 @@ export async function findPrimaryEventStreams(
 /**
  * Build (and briefly memoise) the playable channels for one fixture. Resolving
  * the feed's frame-restricted wrappers to HLS costs one upstream round trip per
- * signal, so the result is reused across the watch page's retries.
+ * signal, so the result is reused across the watch page's retries. Slow
+ * resolution returns the original embeds within a fixed budget while the HLS
+ * upgrade continues and fills the cache for later requests.
  */
 async function buildChannels(
   data: unknown,
@@ -234,9 +238,38 @@ async function buildChannels(
   const key = `primary-player:channels:${config}:${home.toLowerCase()}|${away.toLowerCase()}`;
   const memo = await getCache<Channel[]>(key);
   if (memo) return memo;
-  const channels = await resolveEmbedChannels(parsePrimaryChannels(data, home, away));
-  await setCache(key, channels, CHANNEL_CACHE_TTL);
-  return channels;
+
+  const fallback = parsePrimaryChannels(data, home, away);
+  let pending = channelPending.get(key);
+  if (!pending) {
+    const resolution = resolveEmbedChannels(fallback).then(async (channels) => {
+      await setCache(key, channels, CHANNEL_CACHE_TTL);
+      return channels;
+    });
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    pending = Promise.race([
+      resolution,
+      new Promise<Channel[]>((resolve) => {
+        timeout = setTimeout(() => {
+          console.warn("[primary-player] Channel resolution timed out; returning embed fallbacks");
+          resolve(fallback);
+        }, CHANNEL_RESOLUTION_TIMEOUT_MS);
+      }),
+    ]).finally(() => {
+      if (timeout) clearTimeout(timeout);
+    });
+    channelPending.set(key, pending);
+
+    const clearPending = () => {
+      if (channelPending.get(key) === pending) channelPending.delete(key);
+    };
+    void resolution.then(clearPending, () => {
+      clearPending();
+      console.warn("[primary-player] Channel resolution failed");
+    });
+  }
+
+  return pending;
 }
 
 export async function findPrimaryStreams(home: string, away: string): Promise<Channel[]> {
