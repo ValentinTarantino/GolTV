@@ -72,6 +72,7 @@ const feedCache = new Map<string, { data: unknown; expires: number }>();
 const feedPending = new Map<string, Promise<unknown>>();
 
 const CHANNEL_CACHE_TTL = 60_000;
+const CHANNEL_FALLBACK_CACHE_TTL = 15_000;
 const CHANNEL_RESOLUTION_TIMEOUT_MS = 5_000;
 const channelPending = new Map<string, Promise<Channel[]>>();
 
@@ -226,8 +227,7 @@ export async function findPrimaryEventStreams(
  * Build (and briefly memoise) the playable channels for one fixture. Resolving
  * the feed's frame-restricted wrappers to HLS costs one upstream round trip per
  * signal, so the result is reused across the watch page's retries. Slow
- * resolution returns the original embeds within a fixed budget while the HLS
- * upgrade continues and fills the cache for later requests.
+ * resolution is aborted within a fixed budget and returns the original embeds.
  */
 async function buildChannels(
   data: unknown,
@@ -242,15 +242,21 @@ async function buildChannels(
   const fallback = parsePrimaryChannels(data, home, away);
   let pending = channelPending.get(key);
   if (!pending) {
-    const resolution = resolveEmbedChannels(fallback).then(async (channels) => {
-      await setCache(key, channels, CHANNEL_CACHE_TTL);
+    const controller = new AbortController();
+    const boundedResolution = resolveEmbedChannels(fallback, controller.signal).then(async (channels) => {
+      await setCache(
+        key,
+        channels,
+        controller.signal.aborted ? CHANNEL_FALLBACK_CACHE_TTL : CHANNEL_CACHE_TTL
+      );
       return channels;
     });
     let timeout: ReturnType<typeof setTimeout> | undefined;
     pending = Promise.race([
-      resolution,
+      boundedResolution,
       new Promise<Channel[]>((resolve) => {
         timeout = setTimeout(() => {
+          controller.abort();
           console.warn("[primary-player] Channel resolution timed out; returning embed fallbacks");
           resolve(fallback);
         }, CHANNEL_RESOLUTION_TIMEOUT_MS);
@@ -263,7 +269,7 @@ async function buildChannels(
     const clearPending = () => {
       if (channelPending.get(key) === pending) channelPending.delete(key);
     };
-    void resolution.then(clearPending, () => {
+    void boundedResolution.then(clearPending, () => {
       clearPending();
       console.warn("[primary-player] Channel resolution failed");
     });

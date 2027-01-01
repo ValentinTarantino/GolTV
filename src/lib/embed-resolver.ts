@@ -35,6 +35,11 @@ const WRAPPER_CACHE_TTL = 5 * 60 * 1000;
 const PLAYLIST_CACHE_TTL = 10_000;
 const REQUEST_TIMEOUT_MS = 6000;
 
+function requestSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 export interface WrapperConfig {
   domain: string;
   edges: string[];
@@ -137,7 +142,7 @@ export function embedPageFromWrapper(wrapper: URL, config: WrapperConfig): URL |
   return page && isPlayerHost(page.hostname) ? page : null;
 }
 
-async function wrapperConfig(wrapper: URL): Promise<WrapperConfig | null> {
+async function wrapperConfig(wrapper: URL, signal?: AbortSignal): Promise<WrapperConfig | null> {
   const key = `embed:wrapper:${wrapper.origin}${wrapper.pathname}`;
   const cached = await getCache<WrapperConfig>(key);
   if (cached) return cached;
@@ -151,7 +156,7 @@ async function wrapperConfig(wrapper: URL): Promise<WrapperConfig | null> {
         "Sec-Fetch-Site": "cross-site",
       },
       redirect: "follow",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: requestSignal(signal),
       cache: "no-store",
     });
     if (!response.ok) return null;
@@ -168,12 +173,15 @@ async function wrapperConfig(wrapper: URL): Promise<WrapperConfig | null> {
  * signed playlist. Wrapper pages are translated; player pages pass through;
  * everything else returns null so the caller keeps its iframe fallback.
  */
-export async function embedPageFor(value: string | URL): Promise<URL | null> {
+export async function embedPageFor(
+  value: string | URL,
+  signal?: AbortSignal
+): Promise<URL | null> {
   const url = typeof value === "string" ? httpsUrl(value) : value;
   if (!url || url.protocol !== "https:") return null;
   if (isEmbedPlayerPage(url)) return url;
   if (!isPlayerWrapperPage(url)) return null;
-  const config = await wrapperConfig(url);
+  const config = await wrapperConfig(url, signal);
   return config ? embedPageFromWrapper(url, config) : null;
 }
 
@@ -188,7 +196,10 @@ interface CachedPlaylist {
  * `ready:false` and is treated as unresolved instead of handing the player a
  * playlist that would 404.
  */
-export async function resolveEmbedPlaylist(page: URL): Promise<URL | null> {
+export async function resolveEmbedPlaylist(
+  page: URL,
+  signal?: AbortSignal
+): Promise<URL | null> {
   if (!isEmbedPlayerPage(page)) return null;
   const key = `embed:playlist:${page.href}`;
   const cached = await getCache<CachedPlaylist>(key);
@@ -210,7 +221,7 @@ export async function resolveEmbedPlaylist(page: URL): Promise<URL | null> {
         "Sec-Fetch-Site": "cross-site",
       },
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: requestSignal(signal),
       cache: "no-store",
     });
     if (!response.ok) return null;
@@ -234,7 +245,11 @@ const HTML_M3U8_RE = /https?:\/\/[^\s"'<>\\)]+?\.m3u8(?:\?[^\s"'<>\\)]*)?/gi;
 const FRAME_TAG_RE = /<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/i;
 const IP_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$|^\[/;
 
-async function fetchEmbedHtml(page: URL, referer?: string): Promise<string | null> {
+async function fetchEmbedHtml(
+  page: URL,
+  referer?: string,
+  signal?: AbortSignal
+): Promise<string | null> {
   try {
     const response = await fetch(page, {
       headers: {
@@ -243,7 +258,7 @@ async function fetchEmbedHtml(page: URL, referer?: string): Promise<string | nul
         Referer: referer ?? `${page.origin}/`,
       },
       redirect: "follow",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: requestSignal(signal),
       cache: "no-store",
     });
     if (!response.ok) return null;
@@ -262,14 +277,18 @@ async function fetchEmbedHtml(page: URL, referer?: string): Promise<string | nul
  * two same-host iframe hops looking for an allowlisted playlist; anything
  * else returns null so the caller keeps its iframe fallback.
  */
-export async function resolveDirectHls(start: URL): Promise<URL | null> {
+export async function resolveDirectHls(
+  start: URL,
+  signal?: AbortSignal
+): Promise<URL | null> {
   // Each hop remembers the page that framed it: providers gate the child on
   // the parent's full URL, not just its origin.
   let frontier: { url: URL; referer?: string }[] = [{ url: start }];
-  for (let depth = 0; depth < 3 && frontier.length > 0; depth++) {
+  for (let depth = 0; depth < 3 && frontier.length > 0 && !signal?.aborted; depth++) {
     const next: { url: URL; referer?: string }[] = [];
     for (const { url: page, referer } of frontier) {
-      const html = await fetchEmbedHtml(page, referer ?? `${page.origin}/`);
+      if (signal?.aborted) break;
+      const html = await fetchEmbedHtml(page, referer ?? `${page.origin}/`, signal);
       if (!html) continue;
       for (const match of html.matchAll(HTML_M3U8_RE)) {
         const candidate = httpsUrl(match[0].replace(/&amp;/g, "&"));
@@ -314,13 +333,18 @@ export function collapseDuplicateLabels(channels: Channel[]): Channel[] {
  * wrappers, or whose signal has not started, are returned untouched so the
  * caller keeps its existing fallback.
  */
-export async function resolveEmbedChannels(channels: Channel[]): Promise<Channel[]> {
+export async function resolveEmbedChannels(
+  channels: Channel[],
+  signal?: AbortSignal
+): Promise<Channel[]> {
   const resolved = await Promise.all(
     channels.map(async (channel): Promise<Channel> => {
-      if (channel.kind !== "iframe") return channel;
-      const page = await embedPageFor(channel.url);
+      if (channel.kind !== "iframe" || signal?.aborted) return channel;
+      const page = await embedPageFor(channel.url, signal);
+      if (signal?.aborted) return channel;
       if (page) {
-        const playlist = await resolveEmbedPlaylist(page);
+        const playlist = await resolveEmbedPlaylist(page, signal);
+        if (signal?.aborted) return channel;
         if (playlist) {
           return {
             id: channel.id,
@@ -334,9 +358,10 @@ export async function resolveEmbedChannels(channels: Channel[]): Promise<Channel
       // Non-wrapper embeds (tvf90-style player pages) can still publish a
       // direct allowlisted playlist; upgrade those too so every feed option
       // plays natively instead of showing a dead frame.
+      if (signal?.aborted) return channel;
       const directPage = httpsUrl(channel.url);
       if (directPage) {
-        const direct = await resolveDirectHls(directPage).catch(() => null);
+        const direct = await resolveDirectHls(directPage, signal).catch(() => null);
         if (direct) {
           return {
             id: channel.id,

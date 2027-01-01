@@ -66,15 +66,18 @@ it("returns iframe fallbacks when embed resolution exceeds its response budget",
   const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.useFakeTimers();
 
-  let resolveChannels!: (channels: Awaited<ReturnType<typeof resolveEmbedChannels>>) => void;
+  let resolutionAborted = false;
   let markResolutionStarted!: () => void;
   const resolutionStarted = new Promise<void>((resolve) => {
     markResolutionStarted = resolve;
   });
-  jest.mocked(resolveEmbedChannels).mockImplementationOnce(() => {
+  jest.mocked(resolveEmbedChannels).mockImplementationOnce((channels, signal) => {
     markResolutionStarted();
     return new Promise((resolve) => {
-      resolveChannels = resolve;
+      signal?.addEventListener("abort", () => {
+        resolutionAborted = true;
+        resolve(channels);
+      }, { once: true });
     });
   });
   global.fetch = jest.fn().mockResolvedValue(
@@ -101,13 +104,10 @@ it("returns iframe fallbacks when embed resolution exceeds its response budget",
       url: "https://wrapper.example/live",
       kind: "iframe",
     });
+    expect(resolutionAborted).toBe(true);
     expect(warning).toHaveBeenCalledWith(
       "[primary-player] Channel resolution timed out; returning embed fallbacks"
     );
-
-    resolveChannels(fallback);
-    await Promise.resolve();
-    await Promise.resolve();
   } finally {
     jest.useRealTimers();
     global.fetch = originalFetch;
